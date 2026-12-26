@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # The M7 parity test imports the real ECC repo (git-ignored locally) at
+      # the pinned audit commit, so CI fetches exactly that commit.
+      - name: Fetch ECC reference (pinned audit commit)
+        run: |
+          git init -q reference/ECC
+          git -C reference/ECC fetch -q --depth 1 https://github.com/affaan-m/ECC.git 4adeee6732a12d1540f49a4d50a38ce8c97f9a53
+          git -C reference/ECC checkout -q FETCH_HEAD
+
+      - name: Test
+        run: npm test
+
+      - name: Offline guarantee (network cut at OS level, M11)
+        run: npm run test:offline
+
+      - name: Parity tests
+        run: npm run parity
+
+      - name: Dashboard tests
+        run: npm run dashboard:test
+
+      - name: Dashboard typecheck + build
+        run: npm run dashboard:build
+
+      - name: Dashboard E2E (Playwright, Chromium)
+        run: |
+          npx -w dashboard playwright install --with-deps chromium
+          npm run dashboard:e2e
+
+  security:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # gitleaks lists the commits of the pull request
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # gitleaks scans the commit range; a shallow clone has no parent commit
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Gitleaks (secret scan)
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: npm audit
+        run: npm audit --audit-level=high

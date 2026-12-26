@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": { "target/uas/": "uas/" },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" },
+    "windows": { "nsis": { "installMode": "currentUser", "installerHooks": "windows/hooks.nsh" } }
+  }
+}

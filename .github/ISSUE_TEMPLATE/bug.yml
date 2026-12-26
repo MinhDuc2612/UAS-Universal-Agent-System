@@ -1,0 +1,24 @@
+name: Something is wrong
+description: Tell us about a bug
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What did you do, and what happened?
+      description: Remove keys and private text first.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect?
+  - type: input
+    attributes:
+      label: UAS version and computer
+      description: '`uas --version`, or Settings › Basics'
+      placeholder: 0.5.3, macOS 15, Apple chip
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What `uas doctor` says
+      render: text

@@ -1,0 +1,5 @@
+{
+  "name": "tidy-tools",
+  "description": "Keeps files tidy.",
+  "mcpServers": { "tidy": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/server.js"] } }
+}

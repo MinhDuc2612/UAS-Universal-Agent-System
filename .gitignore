@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Dashboard
+dashboard/node_modules/
+dashboard/dist/
+
+# Reference (ECC clone — audit only, not shipped)
+reference/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test coverage
+coverage/
+
+# Logs
+*.log
+
+# Local state of AI tools
+.remember/
+.claude/
+.uas/
+
+# Playwright output
+dashboard/test-results/
+dashboard/playwright-report/
+
+# Desktop app (Tauri)
+desktop/target/
+desktop/gen/

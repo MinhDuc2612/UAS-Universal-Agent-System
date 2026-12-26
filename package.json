@@ -1,0 +1,67 @@
+{
+  "name": "uas",
+  "version": "0.5.3",
+  "description": "One agent system for every model: chat, code and run agents with cloud, plan sign-in or local models.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/MinhDuc2612/UAS-Universal-Agent-System#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MinhDuc2612/UAS-Universal-Agent-System.git"
+  },
+  "bugs": "https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "dashboard"
+  ],
+  "bin": {
+    "uas": "dist/src/control/cli/main.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "compile": "tsc && npm run dashboard:build",
+    "lint": "eslint . --ext .ts,.tsx",
+    "lint:fix": "eslint . --ext .ts,.tsx --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "dashboard:build": "npm run build -w dashboard",
+    "dashboard:dev": "npm run dev -w dashboard",
+    "dashboard:test": "npm run test -w dashboard",
+    "serve": "node dist/src/control/cli/main.js serve",
+    "parity": "vitest run tests/parity/",
+    "security:secrets": "gitleaks detect --source . --no-banner --exit-code 1 -v",
+    "security:deps": "npm audit --audit-level=high",
+    "dashboard:e2e": "npm run e2e -w dashboard",
+    "test:offline": "sh scripts/test-offline.sh"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.4",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
+    "ink-testing-library": "4.0.0",
+    "prettier": "3.10.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@node-saml/node-saml": "5.2.0",
+    "better-sqlite3": "13.2.0",
+    "ink": "8.0.0",
+    "react": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "optionalDependencies": {
+    "@microsoft/copilot-sdk": "2.0.16"
+  }
+}

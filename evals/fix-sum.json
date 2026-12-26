@@ -1,0 +1,14 @@
+{
+  "description": "Fix a small bug so the tests pass. Graded by the tests and by the answer.",
+  "task": "The tests in sum.test.js fail. Fix the bug in sum.js so they pass. Do not change sum.test.js. When done, reply with one line that starts with \"Fixed:\".",
+  "files": {
+    "sum.js": "export function sum(numbers) {\n  let total = 0;\n  for (let i = 1; i < numbers.length; i++) total += numbers[i];\n  return total;\n}\n",
+    "sum.test.js": "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { sum } from './sum.js';\n\ntest('adds every number', () => {\n  assert.equal(sum([1, 2, 3]), 6);\n  assert.equal(sum([]), 0);\n});\n",
+    "package.json": "{ \"type\": \"module\" }\n"
+  },
+  "graders": [
+    { "type": "command", "run": "node --test sum.test.js" },
+    { "type": "regex", "pattern": "(^|\\n)Fixed:" }
+  ],
+  "maxIterations": 12
+}
