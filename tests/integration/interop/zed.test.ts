@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatRequest, ChatResponse } from '../../../src/intelligence/providers/interface.js';
 import type { InferenceEngine } from '../../../src/runtime/agent-loop.js';
 import { createRuntime, type UasRuntime } from '../../../src/runtime/factory.js';
@@ -294,6 +294,7 @@ describe('IP-001 integration: Zed ACP adapter (mocked Zed client)', () => {
     const zed = connect(provider, allow('allow_always'));
     const id = await zed.newSession();
     const pending = zed.prompt(id, 'slow');
+    await vi.waitFor(() => expect(calls).toBe(1)); // the model works now
     zed.rpc.notify('session/cancel', { sessionId: id });
     release();
     expect((await pending).stopReason).toBe('cancelled');
