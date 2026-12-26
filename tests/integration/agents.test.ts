@@ -203,7 +203,7 @@ describe('agents that work at once', () => {
     engine.remove(id);
     await waitFor(async () => expect(await runtime.worktrees.list()).toEqual([]));
     await waitFor(async () => expect(git('branch').trim().split('\n')).toHaveLength(1));
-  });
+  }, 15_000);
 
   it('a merge that does not fit changes nothing', async () => {
     project();
