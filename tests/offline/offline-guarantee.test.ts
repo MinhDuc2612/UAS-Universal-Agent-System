@@ -72,7 +72,12 @@ async function fakeOllama(replies: readonly object[]): Promise<{ url: string; se
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/tags') {
-      res.end(JSON.stringify({ models: [{ name: 'qwen3:8b', model: 'qwen3:8b', size: 5e9 }] }));
+      res.end(JSON.stringify({ models: [{ name: 'qwen3:8b', model: 'qwen3:8b', size: 5e8 }] }));
+      return;
+    }
+    // On a small computer UAS also asks what is loaded (`/api/ps`). That takes no reply.
+    if (req.url !== '/api/chat') {
+      res.end('{"models":[]}');
       return;
     }
     const message = replies[Math.min(next++, replies.length - 1)];
