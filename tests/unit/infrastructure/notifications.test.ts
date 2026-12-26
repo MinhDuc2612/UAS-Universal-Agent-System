@@ -1,5 +1,5 @@
 /**
- * UAS — Notifications (IF-004). Job 4 for the local model (see `memory.md`).
+ * UAS — Notifications (IF-004).
  *
  * Audit events → desktop pop-up or webhook. Each channel picks the events it
  * wants by action prefix. A failing channel never stops the others. Only the

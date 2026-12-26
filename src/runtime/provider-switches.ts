@@ -1,5 +1,5 @@
 import { KEY_PRESETS } from '../intelligence/providers/presets.js';
-/** Provider switches and environment-only credentials (Phase 7d). */
+/** Provider switches and environment-only credentials. */
 import { readGlobalConfig, updateGlobalConfig, type UasConfig } from '../infrastructure/config/index.js';
 
 export const PROVIDER_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;

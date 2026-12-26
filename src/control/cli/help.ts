@@ -1,5 +1,5 @@
 /**
- * UAS — `uas help`: topics in plain words, and examples for every command (Phase 7g).
+ * UAS — `uas help`: topics in plain words, and examples for every command.
  * The words come from the message catalog, so help speaks the user's language.
  */
 import { message } from '../messages/index.js';

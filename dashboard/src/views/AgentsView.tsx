@@ -22,7 +22,7 @@ interface Props {
 
 const NEW_AGENT: AgentInput = { id: '', name: '', profile: 'dev' };
 
-/** An agent's state: blocked when one of its tasks waits, running when one runs, else idle (v3 `agentRows`). */
+/** An agent's state: blocked when one of its tasks waits, running when one runs, else idle. */
 export function agentState(id: string, tasks: readonly TaskInfo[]): 'blocked' | 'running' | 'idle' {
   const mine = tasks.filter((t) => t.agent === id);
   if (mine.some((t) => t.state === 'blocked')) return 'blocked';
@@ -30,11 +30,11 @@ export function agentState(id: string, tasks: readonly TaskInfo[]): 'blocked' | 
 }
 
 /**
- * Agents view (v3, CC-023). The saved agents as one table: model, live state,
+ * Agents view (CC-023). The saved agents as one table: model, live state,
  * profile, Start / Stop. Start opens the task form below with that agent ("+ New task" opens it empty); Stop
  * stops its open tasks. All agents share one permission policy, so the page says
  * that once, above the table, instead of a per-agent column. Actions lock while
- * the API is disconnected (v3 rule 2).
+ * the API is disconnected.
  */
 export function AgentsView({ connection, tasks, onDone, onGo }: Props) {
   const [models, setModels] = useState<readonly ModelInfo[]>([]);
@@ -45,7 +45,7 @@ export function AgentsView({ connection, tasks, onDone, onGo }: Props) {
   const [model, setModel] = useState<UasId | ''>('');
   const [agent, setAgent] = useState('');
   const [starting, setStarting] = useState(false);
-  /** Phase 7e: the task form shows only when asked for ("+ New task" or a row's Start). */
+  /** The task form shows only when asked for ("+ New task" or a row's Start). */
   const [taskOpen, setTaskOpen] = useState(false);
   /** The agent being edited; `isNew` unlocks the id field. */
   const [editing, setEditing] = useState<{ draft: AgentInput; isNew: boolean } | null>(null);

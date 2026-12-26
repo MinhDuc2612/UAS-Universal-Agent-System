@@ -1,5 +1,5 @@
 /**
- * Dashboard E2E (CC-002, Phase 3 box): the token link, the key error, the
+ * Dashboard E2E (CC-002): the token link, the key error, the
  * approval gate end to end, and Esc on the session panel.
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ const openStatus = (page: Page): Promise<void> =>
     .getByRole('button', { name: /^Status/ })
     .click();
 
-/** The numbers are under Details (Phase 7g). */
+/** The numbers are under Details. */
 const openDetails = (page: Page): Promise<void> => page.locator('.status > details > summary').click();
 
 test('the token link opens the dashboard, and the key leaves the address bar', async ({ page }) => {
@@ -60,7 +60,7 @@ test('approval gate: a task waits, shows why and impact, Approve lets it write',
   const banner = page.getByRole('region', { name: 'Waiting for approval' });
   await expect(banner).toContainText('file write');
   await expect(banner).toContainText('package.json');
-  // Phase 7e: the banner touches the header, as in the design (no gap above it).
+  // The banner touches the header, as in the design (no gap above it).
   const head = await page.locator('header.topbar').boundingBox();
   const box = await banner.boundingBox();
   expect(box?.y).toBeCloseTo((head?.y ?? 0) + (head?.height ?? 0), 0);
@@ -102,7 +102,7 @@ test('Esc closes the session panel', async ({ page, request }) => {
   await expect(panel).toBeHidden();
 });
 
-test('below 1200 px the 4 Status tiles wrap to 2×2 (Phase 7e)', async ({ page }) => {
+test('below 1200 px the 4 Status tiles wrap to 2×2', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.goto(`/#token=${E2E_KEY}`);
   await openStatus(page);

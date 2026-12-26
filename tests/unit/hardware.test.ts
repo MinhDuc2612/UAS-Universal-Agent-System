@@ -1,5 +1,5 @@
 /**
- * UAS — hardware detection (M10, log #41). Parsers get real tool output
+ * UAS — hardware detection. Parsers get real tool output
  * shapes; detectHardware gets a fake tool runner, so no GPU is needed.
  */
 import { describe, expect, it } from 'vitest';

@@ -35,7 +35,7 @@ function curl(method: string, path: string, body: string): string {
 }
 
 /**
- * API explorer (CC-010, re-planned CC-025): every route of the native API, grouped by area (Phase 7e: closed until opened, open while filtering), with what this tab's role may call. A row opens the side panel,
+ * API explorer (CC-010, re-planned CC-025): every route of the native API, grouped by area (closed until opened, open while filtering), with what this tab's role may call. A row opens the side panel,
  * which sends that call with this tab's key and shows the answer.
  */
 export function ApiView({ connection }: Props) {
@@ -50,7 +50,7 @@ export function ApiView({ connection }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  /** Phase 7e: route groups the user opened (all open while filtering). */
+  /** Route groups the user opened (all open while filtering). */
   const [openAreas, setOpenAreas] = useState<ReadonlySet<string>>(new Set());
   const toggleArea = (area: string): void =>
     setOpenAreas((old) => {

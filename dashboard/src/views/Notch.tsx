@@ -29,7 +29,7 @@ const gone = (e: unknown): false => {
 const RANK = { waiting: 0, working: 1, idle: 2 };
 
 /**
- * The notch (Phase 7g): a small bar on top of the screen while the desktop app is hidden.
+ * The notch: a small bar on top of the screen while the desktop app is hidden.
  * Closed, it says what UAS does. Open, it answers questions and takes a quick one from you.
  */
 export function Notch() {

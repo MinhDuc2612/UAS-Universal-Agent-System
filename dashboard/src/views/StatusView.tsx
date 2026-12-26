@@ -12,7 +12,7 @@ import { WorkItemsCard } from './StatusCards';
 
 type Cell = 'sessions' | 'models' | 'cost' | 'checks';
 
-/** One row of a summary cell's detail table (v3 columns: 150px · 112px · text · 170px). */
+/** One row of a summary cell's detail table (columns: 150px · 112px · text · 170px). */
 interface DetailRow {
   a: string;
   cls: string;
@@ -34,8 +34,8 @@ const CAPS: Array<[keyof ModelCapabilities, string]> = [
 ];
 
 /**
- * Status page (Phase 7g): one plain line, each problem with its fix, and the
- * active sessions. The numbers sit under "Details" (v3 layout CC-021): a summary strip (sessions, models,
+ * Status page: one plain line, each problem with its fix, and the
+ * active sessions. The numbers sit under "Details" (CC-021): a summary strip (sessions, models,
  * cost, checks) whose cells open a detail table, the active sessions,
  * `uas doctor`, and the machine's resources. Real API data only: `—` when unknown.
  * The tasks come from App (`useWork`); a session row opens the side panel (CC-022).

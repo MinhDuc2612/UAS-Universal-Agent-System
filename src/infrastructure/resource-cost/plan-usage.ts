@@ -1,5 +1,5 @@
 /**
- * UAS — How much of a plan is used, where the provider reports it (Phase 7g).
+ * UAS — How much of a plan is used, where the provider reports it.
  * Only GitHub Copilot does today. One list for the process: a plan belongs to
  * the user's account, not to one runtime.
  */

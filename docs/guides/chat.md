@@ -10,7 +10,7 @@ uas -c         # go on with the last chat here
 uas -r         # pick an earlier chat
 ```
 
-The first time, UAS helps you choose a model. Then type what you want.
+The chat opens at once. The first time, pick or add a model with `/model`. Then type what you want.
 
 The chat lives in the UAS service, not in the window. If you close the terminal while UAS works, it goes on. `uas -c` shows the result.
 
@@ -23,6 +23,10 @@ The chat lives in the UAS service, not in the window. If you close the terminal 
 - **Details** shows the changed files, the plan, and what runs now.
 - **Branch from here** starts a new chat from any message.
 - Cmd+K (Ctrl+K) finds every page, chat and action. `?` shows the keys.
+
+The first time, open the model menu under the text box and add a model.
+
+After each answer you see how fast the model wrote it, for example `42 tok/s` (tokens for each second; a token is a piece of a word). No number means that the provider does not count them.
 
 If you press Enter while UAS still answers, your message waits and goes out when the answer is done.
 
@@ -84,7 +88,7 @@ Exit code 0 means it worked. What would ask is denied, so a script never waits. 
 
 UAS can make pictures in the chat. If the model you chose can make pictures, that model makes them. If it cannot, your own ComfyUI does it. The line under each picture says who made it.
 
-1. Open **Settings › Basics › Pictures** and tick the box. UAS looks for `ComfyUI` in your home folder and on connected disks. If it is somewhere else, press **Choose folder**.
+1. Open **Settings › Basics › Pictures and sound** and tick the box. UAS looks for `ComfyUI` in your home folder and on connected disks. If it is somewhere else, press **Choose folder**.
 2. In a chat, ask for a picture: "Make a poster of a red fox in the snow". Or type `/image wide a red fox in the snow`. `/image` also works with models that cannot use tools. The shapes are `square`, `wide` and `tall`.
 3. Under the picture: **Again** makes a new one, **Better** makes the same one bigger and with more detail (only for pictures from ComfyUI), **Change** changes it, **Save** puts it in Downloads. To change a photo of your own, add it to your message.
 
@@ -94,7 +98,7 @@ Do you think that UAS is wrong? Press **Try** and the model name under the pictu
 
 You can add a photo to change even if the chat model cannot see pictures. The photo then goes to the picture maker only.
 
-An online model gets your words, and your photo when you change one. Pictures from ComfyUI never leave your computer. If an online model has a problem, ComfyUI makes the picture and UAS says why. If the model refuses, UAS says that the safety filter blocked it and asks if this computer should make the picture. Type `yes` to do that. With `no`, or any other message, no picture is made. When **Pictures** is off in Settings, only models that make pictures themselves can do it. A ChatGPT plan does not let other apps make pictures, so with a ChatGPT sign-in ComfyUI makes them. Services with their own special picture API also use ComfyUI.
+An online model gets your words, and your photo when you change one. Pictures from ComfyUI never leave your computer. If an online model has a problem, ComfyUI makes the picture and UAS says why. If the model refuses, UAS says that the safety filter blocked it and asks if this computer should make the picture. Type `yes` to do that. With `no`, or any other message, no picture is made. When **Pictures and sound** is off in Settings, only models that make pictures themselves can do it. A ChatGPT plan does not let other apps make pictures, so with a ChatGPT sign-in ComfyUI makes them. Services with their own special picture API also use ComfyUI.
 
 ### Let another computer make them
 

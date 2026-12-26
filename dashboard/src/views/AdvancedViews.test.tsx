@@ -311,7 +311,7 @@ describe('PermissionsView', () => {
     expect(screen.getByText('maxCostUsd')).toBeInTheDocument();
   });
 
-  it('no limits set: one line, no box (Phase 7e)', async () => {
+  it('no limits set: one line, no box', async () => {
     serve({
       'GET /api/v1/permissions': { layers: [], resourceLimits: {}, protectedConfigs: [], gatedOps: [], delegation: {} },
     });
@@ -355,7 +355,7 @@ describe('AgentsView (CC-004)', () => {
     expect(sent('POST', '/api/v1/agents')).toBeUndefined();
   });
 
-  it('the task form is closed until + New task (Phase 7e)', async () => {
+  it('the task form is closed until + New task', async () => {
     serve({ 'GET /api/v1/models': { models: [] }, 'GET /api/v1/agents': { agents: [] } });
     render(<AgentsView connection="connected" tasks={[]} onDone={vi.fn()} onGo={vi.fn()} />);
     await screen.findByText('No saved agents yet. Save one to use the same helper again.');

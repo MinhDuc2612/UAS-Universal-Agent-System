@@ -531,7 +531,7 @@ describe('IN-015 CLI', () => {
   });
 });
 
-describe('Phase 7d plan notes', () => {
+describe('plan notes', () => {
   const plan = (id: string) => BUILTIN_SUBSCRIPTIONS.find((adapter) => adapter.id === id)!;
 
   it('locks Claude and Gemini while allowing ChatGPT and external Copilot', () => {

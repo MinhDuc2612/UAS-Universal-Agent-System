@@ -1,18 +1,18 @@
 # UAS — ECC Feature Parity Matrix
 
-> **Provenance**: ECC audit snapshot @ commit `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` (2026-11-19), MIT license.
-> **Policy**: Parity is **progressive** — architecture P0, full parity incremental. Every inherited feature has a documented implementation status + corresponding test where practical.
-> **Status legend**: ⬜ not started · 🔄 in progress · ✅ done (with passing test) · ⚠️ partial · ❌ not supported (documented).
->
-> **Rule**: Never claim parity without evidence (tests, working code). Counts below are the audit snapshot; they may drift as ECC evolves. UAS status is tracked independently.
->
-> **M7 note (2026-12-04)**: the ✅ on the 7 asset kinds above means the **import architecture** is proven — all kinds import, validate (EC-006), preserve license (EC-005), and register with full provenance, with snapshot counts pinned in `tests/parity/ecc-adapter.test.ts`. Full executability/dispatchability/triggerability of the inherited content is **P1** (SE-001–SE-007, Phase 4) and is tracked separately, not claimed here.
->
-> **Phase 4 note (2026-12-09)**: SE-001–SE-007 done — inherited content now **runs** in the runtime (agents, commands, skills, rules, hooks, workflows, contexts), proven against the snapshot in `tests/parity/inherited.test.ts`. The EC-006 scan still gates use: 11 capabilities (1 agent, 10 skills) fail it and stay blocked until the user lists them in `ecc.reviewed`. ECC hooks run only with `ecc.hooks: true`.
+UAS does what [ECC](https://github.com/affaan-m/ECC) (Everything Claude Code) does. This page shows each feature, where it is in UAS, and the test that proves it.
 
-> **Phase 5 note (2026-12-10)**: server mode + infrastructure done (SG-005–SG-007, SG-013, SG-015–SG-021, SG-023, SE-008–SE-011, RT-008, RT-010, RT-011, RT-014, IF-005–IF-007, IF-011–IF-014, IN-018, CC-012). Rows above move to ✅ with their integration tests. VRAM/memory tenant caps use the real size read from the engine; for hard isolation UAS runs one engine per org, pinned to its own GPU (`server.engines`). The server checks that pin while it runs, stops an engine that cannot unload when its memory is needed, and leaves no engine behind after `kill -9`. Where no size can be read (an engine on another machine that is not Ollama, an AMD card), only the server operator can set it. SSO works with OIDC and native SAML 2.0, with sign-in and sign-out in the dashboard. Not run yet: the GPU check on a real NVIDIA card (none here). The worker queue and the team cache are kept in storage and survive restarts. Setup: `docs/guides/self-hosted-server.md`. With several orgs, only the server operator changes the kill switch, org policy, and retention.
+- **Compared with:** ECC at commit `4adeee6732a12d1540f49a4d50a38ce8c97f9a53` (2026-11-19, MIT license). ECC can have more by now.
+- **ECC Location** is a path in the ECC project, not in this one.
+- **Signs:** ✅ done, with a test · ⚠️ partly done · 🔄 in work · ⬜ not started · ❌ not supported.
+- **The rule:** no ✅ without working code and a test.
+- **Req ID** is the short name of a requirement. Comments and tests in the code use the same names: `RT` runtime, `IN` intelligence, `LMH` local models, `EC` ecosystem, `SG` security, `IF` infrastructure, `IP` interoperability, `CC` control center, `EV` evaluation, `SE` software engineering.
 
-> **ID sync (2026-12-09)**: §3–§9 Req IDs re-synced to the current UASplan registry (they still used first-draft numbers). `— (no UAS req)` marks an ECC feature no UAS requirement covers yet.
+Good to know:
+
+- UAS runs the imported agents, commands, skills, rules, hooks, workflows and contexts. ECC hooks run only with `ecc.hooks: true`.
+- Each import goes through a safety check. 11 parts of ECC (1 agent and 10 skills) do not pass it. They stay blocked until you list them in `ecc.reviewed`.
+- Not tested yet: the GPU check of the server on a real NVIDIA card.
 
 ---
 
@@ -57,7 +57,7 @@
 | Coordination | `scripts/coordination-inventory.js` | RT-009 | `src/runtime/orchestration/` | ✅ | `tests/unit/runtime/orchestrator.test.ts` |
 | Subscription sign-in | — | IN-015 | `src/intelligence/providers/subscription.ts` | ✅ | `tests/unit/provider-subscription.test.ts` |
 | Low-end hardware mode | — | IN-019 | `src/intelligence/model-hub/low-end.ts` | ✅ | `tests/unit/model-hub/low-end.test.ts` |
-| Replay | — | RT-014 | `src/runtime/orchestration/replay.ts` + `uas replay` | ✅ | `tests/integration/orchestration-p5.test.ts` |
+| Replay | — | RT-014 | `src/runtime/orchestration/replay.ts` + `uas replay` | ✅ | `tests/integration/orchestration-review.test.ts` |
 
 ---
 
@@ -74,9 +74,9 @@
 | Security validation | `tests/security/` | EC-006 | `src/ecosystem/validation.ts` (`scanFiles` + activation gate) | ✅ | `tests/unit/ecosystem-validation.test.ts` + `tests/parity/inherited.test.ts` |
 | Signing | — | EC-012 | `src/ecosystem/signing.ts` + `lifecycle.ts` (Ed25519 signature, quarantine, rollback) | ✅ | `tests/unit/ecosystem/lifecycle.test.ts` + `tests/unit/ecosystem/signing.test.ts` |
 | ECC adapter | (all of ECC) | EC-003 | `src/ecosystem/adapters/ecc.ts` | ✅ | `tests/parity/ecc-adapter.test.ts` |
-| gstack adapter | (P2) | EC-009 | `src/ecosystem/adapters/gstack.ts` | ✅ | `tests/unit/ecosystem/gstack-adapter.test.ts` |
-| Superpowers adapter | (P2) | EC-010 | `src/ecosystem/adapters/superpowers.ts` | ✅ | `tests/unit/ecosystem/superpowers-adapter.test.ts` |
-| Ponytail adapter | (P2) | EC-011 | `src/ecosystem/adapters/ponytail.ts` | ✅ | `tests/unit/ecosystem/ponytail-adapter.test.ts` |
+| gstack adapter | — | EC-009 | `src/ecosystem/adapters/gstack.ts` | ✅ | `tests/unit/ecosystem/gstack-adapter.test.ts` |
+| Superpowers adapter | — | EC-010 | `src/ecosystem/adapters/superpowers.ts` | ✅ | `tests/unit/ecosystem/superpowers-adapter.test.ts` |
+| Ponytail adapter | — | EC-011 | `src/ecosystem/adapters/ponytail.ts` | ✅ | `tests/unit/ecosystem/ponytail-adapter.test.ts` |
 
 ---
 
@@ -135,7 +135,7 @@
 | ECC Feature | ECC Location | UAS Req ID | UAS Location | Status | Test |
 | --------------- | ---------------------------------------------- | ---------- | ---------------------------------------- | ------ | --------------------------------------------- |
 | CLI | `scripts/ecc.js`, `scripts/status.js` | CC-001 | `src/control/cli/` | ✅ | `tests/integration/control/cli.test.ts` |
-| Dashboard (web) | `scripts/dashboard-web.js`, `ecc_dashboard.py` | CC-002 | `dashboard/` | ✅ views + keyed `uas serve` + hardware detect (NVIDIA / AMD / Apple / Moore Threads), Resources/Doctor/Cost cards, approval-once gate, provider state, stale banner; advanced views (UASplan CC-004–CC-009: saved agents, routing edit, project/worktrees, workflows with gates, memory vault, run monitor, permissions); Phase 7e lighter interface (grouped sidebar, Models/Org tabs, Advanced toggle, short rule list) | `tests/integration/control/dashboard.test.ts` + `tests/integration/control/dashboard-advanced.test.ts` + `tests/integration/interop/approvals.test.ts` + `dashboard/src/**/*.test.ts(x)` + `dashboard/e2e/` (Playwright) |
+| Dashboard (web) | `scripts/dashboard-web.js`, `ecc_dashboard.py` | CC-002 | `dashboard/` | ✅ views + keyed `uas serve` + hardware detect (NVIDIA / AMD / Apple / Moore Threads), Resources/Doctor/Cost cards, approval-once gate, provider state, stale banner; advanced views (CC-004–CC-009: saved agents, routing edit, project/worktrees, workflows with gates, memory vault, run monitor, permissions); grouped sidebar, tabs, Advanced toggle, short rule list | `tests/integration/control/dashboard.test.ts` + `tests/integration/control/dashboard-advanced.test.ts` + `tests/integration/interop/approvals.test.ts` + `dashboard/src/**/*.test.ts(x)` + `dashboard/e2e/` (Playwright) |
 | Status line | `docs/STATUSLINE.md` | CC-017 | `src/control/cli/commands/statusline.ts` (`uas statusline`) | ✅ | `tests/integration/control/cli.test.ts` |
 | Control pane | `scripts/control-pane.js` | CC-002, CC-013 | dashboard (`uas serve`): Work items card + `GET /api/v1/work-items` (admins only: one shared list) | ✅ | `tests/integration/control/dashboard-advanced.test.ts` + `dashboard/src/views/Views.test.tsx` |
 | Work items | `scripts/work-items.js` | CC-013 | `src/runtime/work-items.ts`, `uas work list/show/add/close/claim/sync-github` (open PRs + issues via `gh`; gone ones close), count in `uas status`. ECC `verify` (harness doc check) not carried over | ✅ | `tests/unit/runtime/work-items.test.ts` |
@@ -168,8 +168,8 @@
 | ------------------ | --------------------------------- | ---------- | ------------------------------ | ------ | ------------------------------------------ |
 | Artifacts | `examples/` | SE-008 | `src/engineering/artifacts.ts` + `uas artifacts` | ✅ | `tests/integration/engineering.test.ts` |
 | Git integration | `scripts/codex-git-hooks/` | SE-008 | `src/engineering/git.ts` (+ RT-008 worktrees) | ✅ | `tests/integration/engineering.test.ts` |
-| TDD | `tests/` (646 upstream tests) | SE-009 | native `src/runtime/orchestration/tdd.ts` + `uas tdd`; inherited `tdd-workflow` skill still scan-blocked until listed in `ecc.reviewed` | ✅ | `tests/integration/orchestration-p5.test.ts` + `tests/parity/inherited.test.ts` |
-| Code review | `scripts/astra-review.js` | SE-010 | native `src/runtime/orchestration/code-review.ts` + `uas code-review`; inherited `code-review` command + `orch-review` workflow | ✅ | `tests/integration/orchestration-p5.test.ts` + `tests/parity/inherited.test.ts` |
+| TDD | `tests/` (646 upstream tests) | SE-009 | native `src/runtime/orchestration/tdd.ts` + `uas tdd`; inherited `tdd-workflow` skill still scan-blocked until listed in `ecc.reviewed` | ✅ | `tests/integration/orchestration-review.test.ts` + `tests/parity/inherited.test.ts` |
+| Code review | `scripts/astra-review.js` | SE-010 | native `src/runtime/orchestration/code-review.ts` + `uas code-review`; inherited `code-review` command + `orch-review` workflow | ✅ | `tests/integration/orchestration-review.test.ts` + `tests/parity/inherited.test.ts` |
 | Plan-PRD pattern | `docs/PLAN-PRD-PATTERN.md` | SE-002 | inherited `plan-prd` command (`uas ecc command plan-prd`) | ✅ | `tests/parity/inherited.test.ts` |
 | Skill development | `docs/SKILL-DEVELOPMENT-GUIDE.md` | SE-002 | inherited `skill-create` command (`uas ecc command skill-create`) | ✅ | `tests/parity/inherited.test.ts` |
 | Token optimization | `docs/token-optimization.md` | SE-003 | inherited `token-budget-advisor` skill | ✅ | `tests/parity/inherited.test.ts` |
@@ -209,4 +209,4 @@
 | Intelligence (beyond ECC) | 10 | 10 | 0 | 0 | 0 | 0 |
 | **Total** | **105** | **105** | **0** | **0** | **0** | **0** |
 
-> **Note**: This matrix is the living parity tracker. As each UAS requirement is implemented and tested, the corresponding row is updated. The CI pipeline enforces that no row is marked ✅ without a passing test in the `Test` column.
+When you add or change a feature, change its row and name its test.

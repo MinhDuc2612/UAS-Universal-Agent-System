@@ -8,15 +8,13 @@ const matrixPath = join(here, '..', '..', 'docs', 'parity-matrix.md');
 const matrix = readFileSync(matrixPath, 'utf8');
 
 /**
- * M0 parity gate: the parity matrix is the living tracker for ECC feature
- * parity. Until M7 (ECC Ecosystem Import) lands, the structural invariants
- * below are what CI can enforce:
+ * The parity matrix shows which ECC features UAS has. These tests keep its form:
  *  - the matrix exists and is non-trivial
  *  - it references provenance (ECC commit) so parity claims are auditable
  *  - it tracks every UAS domain prefix
  *  - no row is falsely marked ✅ (done) without a test reference
  */
-describe('parity matrix (M0 structural gate)', () => {
+describe('parity matrix (its form)', () => {
   it('exists and is non-trivial', () => {
     expect(matrix.length).toBeGreaterThan(1000);
   });

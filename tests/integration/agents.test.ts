@@ -1,4 +1,4 @@
-/** Agents that work at once, smart add, and limit warnings (Phase 7g Part 7). */
+/** Agents that work at once, smart add, and limit warnings. */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';

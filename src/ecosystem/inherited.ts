@@ -1,7 +1,7 @@
 /**
  * UAS — Inherited ECC content in the runtime (SE-001 – SE-004, SE-007).
  *
- * The M7 importer (EC-003) registers ECC content; this module turns those
+ * The importer (EC-003) registers ECC content; this module turns those
  * registry records into things the runtime uses:
  *
  * - SE-001 agents   → a run profile (system prompt + allowed tools)

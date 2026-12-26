@@ -1,5 +1,5 @@
 /**
- * UAS — Phase 5 orchestration: adversarial verification (RT-010), code review
+ * UAS — Orchestration: adversarial verification (RT-010), code review
  * pipeline (SE-010), TDD loop (SE-009), coordination (RT-011), replay (RT-014).
  */
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';

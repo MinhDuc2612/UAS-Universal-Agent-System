@@ -1,6 +1,6 @@
 # Add skills, plugins and MCP servers
 
-One command, or the **Store** page in the app (Agents, then Store).
+One command, or the **Store** page in the app.
 
 ```sh
 uas add superpowers                      # from the UAS catalog
@@ -15,8 +15,7 @@ UAS finds what is inside by itself. It reads UAS and ECC folders, `SKILL.md` fol
 
 Before anything is added, a card shows where it comes from, what is inside, what it can do, its license, its signature, and what the safety check found. Then you choose **Add**, **Pick some** or **Cancel**.
 
-- Parts that can run commands are added **turned off**: hooks, plugins, and MCP servers that start a program. You turn them on.
-- A web MCP server is turned on only when you confirm its address.
+- Some parts can run commands: hooks, plugins, and MCP servers that start a program. **In the app**, the card has one switch for them, **Turn it all on now**. It is on at the start, and it shows each command and web address. Turn it off to add them turned off. **In the terminal**, they are turned off: UAS asks for each server, and you turn on the rest later.
 - A part that fails the safety check cannot be added.
 - Keys go to the encrypted secrets. They are never shown again, and never in `config.json`.
 - Nothing from the project runs while UAS reads it.
@@ -34,7 +33,7 @@ uas update --all
 uas remove superpowers    # also deletes its keys
 ```
 
-In the app, use the switches on the **Installed** tab. When the code behind a hook, plugin or local server changes in an update, UAS turns that part off again until you look at it.
+In the app, use the switches on the **Installed** tab. When an update changes a hook, a plugin or a server, the card shows it, and you decide again.
 
 ## For scripts
 

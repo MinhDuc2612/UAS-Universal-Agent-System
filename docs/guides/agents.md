@@ -31,7 +31,11 @@ The usual number is 3. Change it in `~/.uas/config.json`: `"agents": { "maxParal
 
 ## UAS finds skills for you
 
-When a task needs something UAS does not have, it can look for a fitting skill: first in the Store list on your computer, then on GitHub. Before it asks GitHub, it follows your mode, so it normally asks you. You see up to 3 results. **Look at it** opens the safety card. UAS never adds anything by itself, also not in Full auto.
+When a task needs something UAS does not have, it can look for a fitting skill: first in the Store list on your computer, then on GitHub. Before it asks GitHub, it follows your mode, so it normally asks you. You see up to 3 results. **Look at it** opens the safety card, and you decide.
+
+UAS can also add something from its own Store list without a question. After some days of steady work, and at most once a week, your default model reads a short summary of your work: chat titles, kinds of files, and tools. It gets no messages and no file contents. It picks one thing that would help, and UAS tells you what it added and why. A part with a problem in the safety check is never added. Hooks and tool servers stay off until you turn them on. What nobody uses for 30 days goes away again.
+
+You do not want this? Open **Settings**, **Basics**, and turn off **Add skills that would improve my results**.
 
 ## Tasks at a set time
 

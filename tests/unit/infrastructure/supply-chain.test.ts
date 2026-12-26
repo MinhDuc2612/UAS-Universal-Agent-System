@@ -1,6 +1,5 @@
 /**
- * UAS — Supply-chain checks (IF-010, simple half). Job 5 for the local model
- * (see `memory.md`).
+ * UAS — Supply-chain checks (IF-010, simple half).
  *
  * CI already runs gitleaks, `npm audit` and `npm ci` (which fails when the
  * lockfile does not match package.json). This test adds what is missing:

@@ -34,7 +34,7 @@ function serve(): void {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-/** Opens a route group (Phase 7e: groups are closed until opened, or while filtering). */
+/** Opens a route group (groups are closed until opened, or while filtering). */
 async function openArea(area: string): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${area}`) }));
 }
@@ -49,7 +49,7 @@ describe('CC-010: API explorer', () => {
     expect(screen.queryByText('/api/v1/sessions')).toBeNull();
   });
 
-  it('groups the routes by area, closed until opened or filtered (Phase 7e)', async () => {
+  it('groups the routes by area, closed until opened or filtered', async () => {
     serve();
     render(<ApiView connection="connected" />);
     const memory = await screen.findByRole('button', { name: /^memory/ });

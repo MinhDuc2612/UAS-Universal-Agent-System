@@ -1,5 +1,5 @@
 /**
- * UAS — Agents that work at once for one chat (Phase 7g, Part 7). Each is a
+ * UAS — Agents that work at once for one chat. Each is a
  * chat of its own. One that changes files has its own copy of the project. The
  * teams are small scripts for the same workflow runner that runs ECC workflows.
  */

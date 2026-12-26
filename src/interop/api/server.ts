@@ -397,7 +397,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 /** How long a finished task stays available for stream replay. */
 const FINISHED_TASK_TTL_MS = 10 * 60_000;
 
-/** A session's title for lists: its first user text, cut to 120 characters (Phase 7b, CC-022). */
+/** A session's title for lists: its first user text, cut to 120 characters (CC-022). */
 function titleOf(messages: readonly ChatMessage[]): { title?: string } {
   for (const m of messages) {
     if (m.role !== 'user') continue;
@@ -1279,7 +1279,7 @@ export class UasApiServer {
       const listed = await this.runtime.listModels();
       const engine = principal.via === 'bootstrap' ? this.chats() : undefined;
       const models = engine === undefined ? listed : listed.map((m) => ({ ...m, ...engine.pictureState(m) }));
-      // Phase 7b (CC-023): the config's price table (USD per 1M tokens) for the Models page.
+      // CC-023: the config's price table (USD per 1M tokens) for the Models page.
       // The reasons can name folders of this computer: only the owner reads them.
       const problems = principal.via === 'bootstrap' ? this.runtime.listProblems() : {};
       return sendJson(res, 200, { models, prices: this.runtime.config.prices, problems });
@@ -1538,7 +1538,7 @@ export class UasApiServer {
       });
     }
 
-    // Phase 7b (CC-021): the server's tasks, running and finished in the last 10 minutes, newest
+    // CC-021: the server's tasks, running and finished in the last 10 minutes, newest
     // first; blocked = a tool call waits for approval. Server mode: only tasks of sessions you may use.
     if (path === '/api/v1/tasks' && method === 'GET') {
       const waiting = new Set((this.approvals?.list() ?? []).map((a) => a.taskId));
@@ -1565,7 +1565,7 @@ export class UasApiServer {
       return sendJson(res, 200, { tasks });
     }
 
-    // Phase 7b (CC-022): the dashboard's "Stop session". A task that waits for approval is stopped
+    // CC-022: the dashboard's "Stop session". A task that waits for approval is stopped
     // through its approval, so the approval closes too; a running task is cancelled.
     const stopMatch = path.match(/^\/api\/v1\/tasks\/([^/]+)\/stop$/);
     if (stopMatch && method === 'POST') {
@@ -1638,7 +1638,7 @@ export class UasApiServer {
         : sendJson(res, 404, { error: 'Agent not found' });
     }
 
-    // ── Phase 7d: provider and everyday settings ──────────────────────────
+    // ── Provider and everyday settings ────────────────────────────────────
     // An open terminal asks again and again, and the full settings look at every sign-in.
     if (path === '/api/v1/settings/fox' && method === 'GET') {
       return sendJson(res, 200, { fox: this.runtime.config.fox });

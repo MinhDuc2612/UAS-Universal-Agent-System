@@ -1,6 +1,6 @@
 import RunCheck, { type RunCheckStatus } from './RunCheck';
 import { QueueItem, QueueSection } from './ai-elements/queue';
-/** Agents that work at once for one chat (Phase 7g): the board, the dialog that starts them, and what may help. */
+/** Agents that work at once for one chat: the board, the dialog that starts them, and what may help. */
 import { useEffect, useRef, useState } from 'react';
 import {
   roleText,

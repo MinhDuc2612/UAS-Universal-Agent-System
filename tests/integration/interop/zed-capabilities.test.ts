@@ -1,6 +1,6 @@
 /**
- * UAS — ACP v1 capability compliance for the Zed adapter (Phase 2 "Capability
- * testing": the per-harness adapter compliance matrix, IP-001 / IP-002).
+ * UAS — ACP v1 capability compliance for the Zed adapter
+ * (IP-001, IP-002).
  *
  * One test per capability row. What `initialize` advertises is what the
  * adapter does, both ways:

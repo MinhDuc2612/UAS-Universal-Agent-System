@@ -1,5 +1,5 @@
 /**
- * UAS — `uas doctor` command (CC-001, Phase 7g).
+ * UAS — `uas doctor` command (CC-001).
  *
  * One line first: everything works, or how many problems there are. Then each
  * check. In a terminal it offers each safe fix and asks before it does it;

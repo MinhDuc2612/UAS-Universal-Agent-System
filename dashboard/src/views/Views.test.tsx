@@ -543,7 +543,7 @@ describe('Sessions (CC-022)', () => {
     expect(screen.getByRole('button', { name: '■ Stop session' })).toBeDisabled();
   });
 
-  it('the panel counts the trace’s tool calls and risk events (Phase 7e, from Monitor)', async () => {
+  it('the panel counts the trace’s tool calls and risk events', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(

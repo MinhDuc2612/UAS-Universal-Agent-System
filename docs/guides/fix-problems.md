@@ -4,8 +4,8 @@
 
 | You see | Do this |
 |---------|---------|
-| No provider enabled. | `uas setup` |
-| Sign-in failed. | Sign in again: **Models**, then **Providers**. |
+| No provider enabled, or no model chosen. | Add a model in the model menu of the chat, or type `uas setup`. |
+| Sign-in failed. | Sign in again: **Settings**, then **Providers**. |
 | Plan limit reached. | Open the link to see your usage, or switch the model with `/model`. UAS never switches by itself. |
 | Ollama isn't running. | `uas doctor --fix` |
 | ... doesn't start. (an MCP server) | `uas doctor --fix`. If it stays: `uas remove <name>`, then add it again. |

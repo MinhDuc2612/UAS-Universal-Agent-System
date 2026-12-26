@@ -1,6 +1,5 @@
 /**
- * UAS — Load test (IF-010, simple half). Job 5 for the local model (see
- * `memory.md`).
+ * UAS — Load test (IF-010, simple half).
  *
  * `runLoad` sends N requests with at most C in flight and reports ok, errors
  * and latency (nearest-rank percentiles). `uas ops load-test` wraps it. It is

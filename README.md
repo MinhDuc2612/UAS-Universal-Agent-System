@@ -1,122 +1,120 @@
 # UAS — Universal Agent System
 
-One agent system for every model. Chat, write code and run agents with any provider: cloud, plan sign-in or local.
-UAS does everything [ECC](docs/parity-matrix.md) does, on its own, across models, agents and editors.
+One agent system for every model. Chat, write code and run agents with a cloud model, a plan that you already pay for, or a model on your own computer.
 
-![The UAS app](docs/screenshots/dark.png)
+![The UAS app: it asks before it writes a file](docs/screenshots/dark.png)
 
-**Status:** not version 1 yet, and in daily use. You will find rough edges: please [tell us](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues).
-**License:** [Apache-2.0](LICENSE), with credits per source in [`NOTICE`](NOTICE).
+UAS runs on your computer and is free. It comes with **no model and no key**: you choose the model, and you pay only its provider.
+
+**Status:** version 0.5, in daily use, not finished. You will find rough edges: please [tell us](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues).
 
 ## What it does
 
-- **Chat that does the work.** It reads and changes files and runs commands. It asks before it acts, **Undo** takes a change back, and you can branch a chat from any message.
-- **Any model.** Claude, OpenAI, Gemini, OpenRouter, Bedrock, Vertex, any server with an OpenAI-style API (NVIDIA NIM, vLLM, llama.cpp), and local models with Ollama. You can sign in with a ChatGPT or GitHub Copilot plan. **No provider is on until you turn it on.**
-- **Costs under control.** A budget per task, cost for each call, prompt caching, and routing to the cheapest model that passes your checks.
-- **Skills, agents and MCP.** It uses your Claude Code and ECC skills, agents and rules. You can add more from the **Store**, connect MCP servers, or use UAS itself as an MCP server.
-- **Several agents at once.** Each agent can work in its own copy of the project (a git worktree) and show its progress on a board.
-- **Memory.** It keeps lessons from failed checks for each project, and it has a knowledge base that you can search.
-- **It tests itself.** An eval harness, model benchmarks, a self-evaluation scorecard, and Harness². Harness² suggests setting changes, tests them, and rolls them back if results get worse.
-- **Safe by default.** Approval modes, a sandbox, a policy, an audit log and secret checks. See the [threat model](docs/threat-model.md).
-- **Everywhere.** In the terminal, the web app, the desktop app with the notch, editors (through ACP), and an HTTP API. The UI is in 17 languages.
+- **Chat that does the work.** It reads and changes files and runs commands. It asks first, shows each change, and **Undo** takes a change back.
+- **Any model.** Claude, OpenAI, Gemini, OpenRouter, Bedrock, Vertex, local models with Ollama, and any server with an OpenAI-style API (NVIDIA NIM, vLLM, llama.cpp). You can also sign in with a ChatGPT or GitHub Copilot plan.
+- **The Store.** Add skills, agents and tool servers (MCP) with one click or a GitHub link. A safety card shows what each one can do before you add it. It also reads your Claude Code skills, agents and rules.
+- **Several agents at once.** Up to 5 agents work on one task. Each has its own copy of the project.
+- **Tasks at a set time.** "Every day at 8:00, run the tests and tell me what broke."
+- **Pictures, voice and songs.** Made by your model, or on your own computer with ComfyUI.
+- **Costs under control.** A spending limit, the cost of each call, and the speed of each answer.
+- **Safe by default.** Five modes from "only plan" to "full auto", a sandbox, rules, an audit log, and checks for keys. See the [threat model](docs/threat-model.md).
+- **The same chat everywhere.** In the desktop app, the browser, the terminal and your editor. In 17 languages.
 
 ## Start
 
-**On a Mac, without a terminal:** [download UAS](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/latest) (`arm64` for Apple chips, `x64` for Intel), open the file and drag UAS to Applications. The first time, macOS stops it, because the app has no Apple signature yet: open **System Settings, Privacy & Security** and click **Open Anyway**.
+### From the source
 
-**On Windows, without a terminal:** [download UAS](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/latest) (`UAS-windows-x64.exe`) and open the file. The first time, Windows warns you, because the app has no paid signature yet: click **More info**, then **Run anyway**.
-
-**The same app with one command.** It installs UAS, or updates it. On a Mac, in Terminal:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/MinhDuc2612/UAS-Universal-Agent-System/main/install.sh | sh
-```
-
-On Windows, in PowerShell:
-
-```powershell
-irm https://raw.githubusercontent.com/MinhDuc2612/UAS-Universal-Agent-System/main/install.ps1 | iex
-```
-
-UAS opens in the chat. It comes with no model and no key: open the model menu and add one. Use a key, sign in with a plan, or run a model on your own computer. See [Which model?](docs/guides/start-here.md#which-model)
-
-**From the source, for the `uas` command:** you need [Node.js 22](https://nodejs.org) or later.
+You need [Node.js 22](https://nodejs.org) or later and [Git](https://git-scm.com/downloads).
 
 ```bash
 git clone https://github.com/MinhDuc2612/UAS-Universal-Agent-System.git uas
 cd uas
 npm install       # on Windows: npm install --ignore-scripts
-npm run compile   # builds the CLI and the app
+npm run compile   # builds UAS and the app
 npm link          # puts `uas` on your PATH
-uas               # opens the chat: pick a model in the menu
+uas               # opens the chat in this terminal
 ```
 
-On Windows without the installer you also need [Git for Windows](https://git-scm.com/downloads): UAS runs its commands in the Bash that comes with it.
+To use the app in your browser, type `uas serve --background` and open the link.
 
-Then read [Start here](docs/guides/start-here.md). It takes five minutes. If something is wrong, type `uas doctor`.
+### With an installer
+
+Installers for Mac and Windows are on the [releases page](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases) when a version is published. They need no Node.js and no terminal. You can also [build one yourself](desktop/README.md#the-installers).
+
+The app has no paid signature yet, so your computer warns you the first time:
+
+- **Mac:** open **System Settings, Privacy & Security** and click **Open Anyway**.
+- **Windows:** click **More info**, then **Run anyway**.
+
+### Add a model
+
+Open the model menu in the chat and add one: paste a key, sign in with a plan, or choose a model on your own computer. Nothing is on until you turn it on. Help: [Which model?](docs/guides/start-here.md#which-model)
+
+Something is wrong? Type `uas doctor`. It finds problems and offers to fix them.
 
 ## Common commands
 
-| Command                                       | What it does                                      |
-| --------------------------------------------- | ------------------------------------------------- |
-| `uas`                                         | Chat                                              |
-| `uas setup`                                   | Pick a model and when UAS must ask you            |
-| `uas run "fix the failing test"`              | Do one task without a chat, then stop             |
-| `uas serve --background`                      | Start the web app and the API, then open the link |
-| `uas doctor`                                  | Find problems and offer fixes                     |
-| `uas provider` / `uas models`                 | Turn providers on and off, and list models        |
-| `uas store`                                   | Add skills, agents and app packs                  |
-| `uas eval run --model <id>`                   | Test a model on your own tasks                    |
-| `uas harness propose`                         | Get suggested setting changes, tested first       |
+| Command                         | What it does                                      |
+| ------------------------------- | ------------------------------------------------- |
+| `uas`                           | Chat in this folder                               |
+| `uas -c`                        | Go on with the last chat                          |
+| `uas -p "Explain this project"` | Ask one question, print the answer, stop          |
+| `uas setup`                     | Choose a model and when UAS asks, step by step    |
+| `uas provider` / `uas models`   | Turn providers on and off / see local models      |
+| `uas add superpowers`           | Add skills, plugins and tool servers              |
+| `uas serve --background`        | Start the app in the browser and the API          |
+| `uas connect cursor`            | Use UAS from Cursor, VS Code, Claude Code, Codex… |
+| `uas doctor`                    | Find problems and fix them                        |
 
-Type `uas help` to see all commands.
+`uas help` shows all commands.
 
 ## Guides
 
-- [Start here](docs/guides/start-here.md) · [Chat basics](docs/guides/chat.md) · [When UAS asks](docs/guides/approval-modes.md)
-- [Provider sign-in](docs/guides/provider-sign-in.md) · [Several agents at once](docs/guides/agents.md) · [The notch](docs/guides/notch.md)
-- [Add a skill](docs/guides/add-a-skill.md) · [Add an MCP server](docs/guides/add-an-mcp-server.md) · [Your own server](docs/guides/self-hosted-server.md)
-- [Fix problems](docs/guides/fix-problems.md) · [Debugging](docs/guides/debugging.md)
+- **First steps:** [Start here](docs/guides/start-here.md) · [Chat](docs/guides/chat.md) · [When UAS asks](docs/guides/approval-modes.md) · [Fix problems](docs/guides/fix-problems.md)
+- **Models:** [Providers and sign-in](docs/guides/provider-sign-in.md)
+- **Add things:** [Skills](docs/guides/add-a-skill.md) · [MCP servers](docs/guides/add-an-mcp-server.md) · [The Store in detail](docs/guides/add-things.md) · [Make and sign your own](docs/guides/capabilities.md)
+- **More:** [Several agents and set times](docs/guides/agents.md) · [The notch](docs/guides/notch.md) · [Use UAS from your coding tool](docs/guides/coding-tools.md) · [A server for a team](docs/guides/self-hosted-server.md) · [Debugging](docs/guides/debugging.md)
 
 ## Work on UAS
 
-Help is welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Help is welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to start and which checks to run. The tests use fake models: no network, no cost.
 
-```bash
-npm run build          # type check
-npm test               # all tests (vitest)
-npm run test:offline   # tests with the network cut at OS level (macOS; Linux needs sudo)
-npm run dashboard:dev  # the app, with live reload
-npm run dashboard:e2e  # app tests in a real browser (Playwright)
-npm run lint           # eslint
-npm run format:check   # prettier
-```
+| Folder       | What is in it                                                    |
+| ------------ | ---------------------------------------------------------------- |
+| `src/`       | The core and the `uas` command (TypeScript, Node.js)             |
+| `dashboard/` | The app (React)                                                  |
+| `desktop/`   | The desktop window, the notch and the installers (Tauri)         |
+| `catalog/`   | The list of the Store                                            |
+| `docs/`      | Guides, [design rules](docs/design.md), the threat model         |
+| `evals/`     | Example tasks to test a model with `uas eval`                    |
+| `scripts/`   | The offline test and the Terminal-Bench run                      |
+| `sdk/`       | Types and helpers for plugins                                    |
+| `site/`      | The web page, in plain HTML and CSS                              |
+| `tests/`     | Unit, integration, parity and end-to-end tests                   |
 
-Tests use mock providers, so they make no network calls and cost nothing.
+In `src/`:
 
-### Parts of the repo
+| Folder            | What it does                                                |
+| ----------------- | ----------------------------------------------------------- |
+| `control/`        | The `uas` command, the terminal chat, the chat engine       |
+| `runtime/`        | The agent loop, tools, memory, teams of agents, storage     |
+| `intelligence/`   | Providers, local models, knowledge, prompts                 |
+| `ecosystem/`      | The Store: find, check, add and update skills and agents    |
+| `engineering/`    | Git, artifacts, who wrote what                              |
+| `security/`       | Permissions, sandbox, rules, keys, audit log                |
+| `infrastructure/` | Settings, costs, notifications, hooks, logs                 |
+| `interop/`        | The HTTP API, MCP, editors, plugins                         |
+| `evaluation/`     | Tests for models and settings                               |
 
-- **Root:** the core runtime (TypeScript, Node.js).
-- **`dashboard/`:** the app (React).
-- **`desktop/`:** the desktop window and the notch (Tauri).
-- **`site/`:** the landing page in plain HTML and CSS, with no build step. To look at it: `npx serve site`.
-
-```
-src/
-├── runtime/         # agent loop, tools, chat, memory, orchestration, storage
-├── intelligence/    # providers, model hub, knowledge, prompts, browser
-├── ecosystem/       # capability registry, import, store, provenance
-├── engineering/     # artifacts, git, TDD, review
-├── infrastructure/  # config, observability, hooks, notifications
-├── security/        # permissions, sandbox, policy, secrets, gates
-├── interop/         # ACP, MCP, HTTP API, adapters, plugins
-├── control/         # CLI, chat engine, TUI
-└── evaluation/      # eval harness, benchmarks, self-evaluation, Harness²
-```
+UAS does everything that [ECC](https://github.com/affaan-m/ECC) does: the [parity matrix](docs/parity-matrix.md) shows all 105 features with their tests.
 
 ## Security
 
-- **Local first:** the core works with no network, no model and no outside service.
-- **Nothing on by default:** you turn on each provider yourself, and keys are never shown again.
-- **Checks in CI:** gitleaks for secrets, `npm audit`, and CodeQL.
-- To report a security problem, see [`SECURITY.md`](SECURITY.md).
+- The core works with no network and no outside service.
+- With a local model, your words and files stay on your computer. With an online model, its provider sees what you send.
+- Keys are never shown again after you save them.
+- Did you find a security problem? Please report it [privately](SECURITY.md).
+
+## License
+
+[Apache-2.0](LICENSE). Credits for the work of others are in [NOTICE](NOTICE).

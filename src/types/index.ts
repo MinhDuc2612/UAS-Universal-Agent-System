@@ -14,7 +14,7 @@ export type Priority = 'P0' | 'P1' | 'P2' | 'Optional';
 /** Implementation status for requirements and parity rows. */
 export type RequirementStatus = 'not-started' | 'in-progress' | 'done' | 'partial' | 'not-supported';
 
-/** A single requirement from the registry (UASplan.md §4). */
+/** A single requirement from the registry. */
 export interface Requirement {
   readonly id: UasId;
   readonly name: string;

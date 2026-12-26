@@ -1,5 +1,5 @@
 /**
- * UAS — An expected problem, said in plain words (Phase 7g). It carries the key
+ * UAS — An expected problem, said in plain words. It carries the key
  * of its text, so the app and the terminal can show it in the user's language.
  */
 import en from '../../../dashboard/src/i18n/locales/en.json' with { type: 'json' };

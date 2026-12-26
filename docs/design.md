@@ -72,7 +72,7 @@ Start with the user's task. Keep the next action visible, show what will change 
 
 ## Colour and surfaces
 
-The dashboard defines the palette in [styles.css](dashboard/src/styles.css). The light theme is the default. The `.dark` and `.notch` classes belong on the document element. The static [site stylesheet](site/styles.css) carries the same light tokens and local font faces.
+The dashboard defines the palette in [styles.css](../dashboard/src/styles.css). The light theme is the default. The `.dark` and `.notch` classes belong on the document element. The static [site stylesheet](../site/styles.css) carries the same light tokens and local font faces.
 
 | Token | Light | Dark | Notch |
 | --- | --- | --- | --- |
@@ -109,7 +109,7 @@ The terminal uses the UAS logo with black, grey and white. Red, amber and green 
 ## Type and controls
 
 - Use locally bundled Onest at weights 400, 500 and 600. Body text is 15px with 1.55 line height. Use 14px for controls, 13px for supporting text and 15px semibold for page titles. The clock uses tabular figures.
-- Use Source Serif 4 at weight 400 for the 40px greeting, 32px setup titles and landing headings. The landing headline is 56px on desktop and 36px on phones.
+- Use Source Serif 4 at weight 400 for the 40px greeting, 32px sign-in titles and landing headings. The landing headline is 56px on desktop and 36px on phones.
 - Use the system monospace stack for code, commands, file paths, diffs and terminal output. Keep file content and commands left to right.
 - Use Lucide at 16px with 1.75px strokes for navigation, controls and status. Give icon buttons accessible names. Icons start muted and take the foreground colour on hover or selection.
 - Space elements in steps of 4, 8, 12, 16, 24, 32, 48 and 64px. The base radius is 10px. Use 6px for list rows, 8px for controls and chips, 12px for cards, 16px for user messages and 20px for the composer.
@@ -125,7 +125,7 @@ Group file reads and searches by turn. Fold finished reasoning. Put commands, ch
 
 List pages use full-width 40px rows, 36px group headings, muted descriptions and quiet actions. Let content wrap on phones. Details open in a 420px right sheet. Discover in the Store is a centred column up to 992px wide: search, category buttons, a row of cards for the popular entries, then one plain list for each category with its icon and name beside it. An entry shows its logo in one colour. A logo from the web is grey on a light tile. Without a logo: the first letter. Providers follow the same rule in Settings, Models and the model menu. The Add button covers the whole entry. The Store shows source, licence, signature, permissions and scan results in a 560px dialog before installation. Status puts problems and their fixes above the summary.
 
-Settings groups use a centred 720px column with controls on the right. Setup and company sign-in share a 560px frame. Step dots indicate progress. Preserve current choices when going back and never reuse a spent installation approval.
+Settings groups use a centred 720px column with controls on the right. Company sign-in uses a 560px frame. There is no setup screen: UAS opens in the chat, and the model menu adds the first model. Never reuse a spent installation approval.
 
 The notch uses a black bar with 18px lower corners, a 16px panel radius and 13px text. Keep the camera area clear. Reuse the chat decision controls. Show enabled quick ask, alert, limit and machine readings from the service.
 
@@ -135,6 +135,6 @@ Keep app messages on one line and within twelve English words. Add each key in a
 
 ## Screens and recording
 
-The [desktop](screenshots/desktop.png), [phone](screenshots/phone.png), [dark](screenshots/dark.png) and [Arabic](screenshots/arabic.png) screens use the local app, service and recipe files with a scripted model.
+The [desktop](screenshots/desktop.png), [phone](screenshots/phone.png), [dark](screenshots/dark.png) and [Arabic](screenshots/arabic.png) screens show the real app and service with example recipes and a scripted model. `node site/record/record.mjs` makes them, together with the recording.
 
 The landing page is plain HTML and CSS. Keep its recording directly below the hero. Timed notes sit beside it on desktop and below it on phones. After changing the recorded flows, run `node site/record/record.mjs` against a compiled app and sync `data-at` and `data-phone` with `site/media/job.json`. Keep the disclosure about scripted answers visible.

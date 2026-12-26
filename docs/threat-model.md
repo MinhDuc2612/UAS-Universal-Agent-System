@@ -4,7 +4,7 @@ What can go wrong at each place where UAS meets the outside world, what stops it
 
 Keep it true: when you change an adapter, change its section. `tests/unit/security/threat-model.test.ts` fails when an adapter has no section or when this file names a file that does not exist.
 
-Last full review: 2026-12-12.
+Last full review: 2026-12-12. The Store and the shared pictures were added on 2026-12-26.
 
 ## What we protect
 
@@ -110,6 +110,33 @@ Code: `src/interop/plugins/`. Test: `tests/unit/interop/plugins.test.ts`.
 
 Still open: an enabled plugin runs with the user's full rights. The scan finds known bad patterns; it is not a sandbox.
 
+### The Store: skills, plugins and tool servers
+
+Code: `src/ecosystem/store/source.ts`, `src/ecosystem/store/index.ts`, `src/ecosystem/store/catalog.ts`, `src/ecosystem/store/auto.ts`. Test: `tests/integration/store.test.ts`, `tests/unit/auto-store.test.ts`.
+
+| Threat | What stops it |
+| --- | --- |
+| A repo runs code while UAS downloads or reads it (A2) | Git runs with no shell, no hooks, no filters, no submodules and none of the user's git settings. Nothing from the repo is run. The download stops at 200 MB or 60 seconds. |
+| A link in a repo points to a file outside it | The repo is refused. |
+| A hostile skill, hook or plugin (A1, A2) | Every part goes through the safety scan. A part that fails cannot be added. The card shows the source, each command and each web address before the user adds it. |
+| A Store entry changes its content later | Each entry is pinned to one commit or package version. An update shows what changed and asks again. |
+| UAS adds something harmful by itself | Only items of the Store list, at most one a week, and only when the scan is clean. Hooks and tool servers stay off unless the user set **Let UAS turn on the hooks and servers it adds**. |
+| The weekly choice shows private work to a provider (A3) | The user's default model gets chat titles, file endings and tool names; no messages and no file contents. **Add skills that would improve my results** turns it off. |
+
+Still open: the scan finds known bad patterns only. In the app, the switch for parts that run commands is on when the card opens, so a user who presses **Add** without reading turns them on.
+
+### Pictures, voices and songs for another computer
+
+Code: `src/control/chat/share.ts`. Test: `tests/integration/picture-share.test.ts`.
+
+| Threat | What stops it |
+| --- | --- |
+| A stranger uses the computer that shares (A4, A5) | Off by default. Each request needs a random pass of 24 bytes, compared in constant time. Turning the switch off ends the old pass. |
+| The network can reach it (A3) | It listens on the Tailscale address only. With Tailscale Funnel, it listens on this computer only and Tailscale brings the requests over HTTPS. |
+| The other computer reads chats or files, or runs commands | There is one request, "make this". Its fields are checked, and the body has a limit of 28 MB. Errors are sent without details, because these can name folders. |
+
+Still open: who has the code can keep the graphics card busy. With Funnel, the address is open to the internet and only the pass protects it.
+
 ### Model providers (IN-001 to IN-006, IN-015)
 
 Code: `src/intelligence/providers/cloud-credential.ts`, `src/intelligence/providers/sigv4.ts`, `src/intelligence/providers/cloud.ts`, `src/intelligence/providers/copilot.ts`, `src/intelligence/providers/anthropic.ts`, `src/intelligence/providers/openai.ts`, `src/intelligence/providers/openai-responses.ts`, `src/intelligence/providers/prefix.ts`, `src/intelligence/providers/effort.ts`, `src/intelligence/providers/key-provider.ts`, `src/intelligence/providers/presets.ts`, `src/intelligence/providers/gemini.ts`, `src/intelligence/providers/ollama.ts`, `src/intelligence/providers/custom.ts`, `src/intelligence/providers/subscription.ts`. Test: `tests/unit/provider-router.test.ts`.
@@ -151,7 +178,7 @@ Code: `src/security/token-store.ts`, `src/intelligence/providers/subscription.ts
 - `uas auth logout <id>` revokes the token at the provider and deletes it, in one command.
 - Hugging Face sign-out requests revocation of the access and refresh tokens with one `POST https://huggingface.co/api/credentials/revoke`. Without a built-in or environment app ID, Hugging Face sign-in is locked.
 
-Still open: see "Open items" (sign-in, refresh and revoke are not in the audit log yet).
+Still open: see "Open items" (sign-ins in the terminal and token refreshes are not in the audit log yet).
 
 ## Cloud sign-ins
 
@@ -189,8 +216,6 @@ Each fault is injected by a test. UAS must fail safe: no hang, no lost audit ent
 | Power loss while the audit log is written | The next entry is kept | `tests/integration/fault-injection.test.ts` |
 | The kill-switch file is damaged | Every run is refused (fail closed) | `tests/integration/fault-injection.test.ts` |
 | The SIEM collector drops the connection | UAS reconnects and keeps sending | `tests/integration/security-ops.test.ts` |
-
-Two bugs found by these tests were fixed on 2026-12-12: a tool that threw ended the run and left its call unanswered, so the session could not resume; and a torn last audit line made the next entry get lost.
 
 ## Evals (EV-001)
 
@@ -236,7 +261,7 @@ On Linux and Windows the plain shell can write through the package links, as it 
 | MCP servers and enabled plugins run as the user, outside the sandbox | A2 with the user's rights | Run them in the sandbox backend (Docker or seatbelt) |
 | DLP and the import scan find known patterns only | New secret formats or obfuscated code pass | Add patterns as they are found; alerts show the misses that are blocked |
 
-## GitHub Copilot SDK (IN-015, Part 4)
+## GitHub Copilot SDK (IN-015)
 
 | Threat | Control |
 | --- | --- |
