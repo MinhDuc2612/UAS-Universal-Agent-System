@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "docs": { "url": "https://docs.example/mcp", "headers": { "Authorization": "Bearer ${DOCS_TOKEN}" } },
+    "files": { "command": "npx", "args": ["-y", "files-mcp@1.0.0", "<folder path>"] },
+    "keyed": { "command": "npx", "args": ["-y", "keyed-mcp", "--api-key", "YOUR_API_KEY"] },
+    "plain": { "url": "http://plain.example/mcp" },
+    "old": { "type": "sse", "url": "https://old.example/sse" }
+  }
+}

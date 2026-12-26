@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UAS: AI that does the work, and asks first</title>
+    <meta
+      name="description"
+      content="UAS is a free program for your own computer. Tell it what you want in normal words. It does the work, and asks before it changes your files."
+    />
+    <meta name="color-scheme" content="light" />
+    <link rel="preload" href="fonts/Onest-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/SourceSerif4-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the text</a>
+    <header class="wrap top">
+      <a href="#main" class="logo"><img src="media/logo.png" alt="UAS" width="354" height="166" /></a>
+      <nav aria-label="On this page">
+        <a href="#watch">Watch it work</a>
+        <a href="#asks">What it asks</a>
+        <a href="#skills">Skills</a>
+        <a href="#install">Install</a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="wrap hero">
+        <div>
+          <h1>AI that does the work, and asks first.</h1>
+          <p class="lead">
+            UAS is a program for your own computer. You tell it what you want in normal words. It reads files, changes
+            them and runs things for you. Before it changes something, it shows you and waits for your yes.
+          </p>
+          <p class="go">
+            <a class="button" href="#install">Download UAS</a>
+            <a href="#watch">Watch it do one small job</a>
+          </p>
+        </div>
+      </section>
+
+      <section class="wrap" id="watch">
+        <div class="watch">
+          <figure>
+            <video
+              id="clip"
+              poster="media/job.webp"
+              width="1180"
+              height="880"
+              controls
+              muted
+              playsinline
+              preload="metadata"
+              aria-describedby="clip-note"
+            >
+              <source src="media/job-phone.mp4" type="video/mp4" media="(width < 640px)" />
+              <source src="media/job.mp4" type="video/mp4" />
+            </video>
+            <figcaption id="clip-note">
+              Recorded from the real app. The model’s answers are scripted, so the clip is the same every time.
+              <a href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System/blob/main/site/record/record.mjs"
+                >This script makes it</a
+              >.
+            </figcaption>
+          </figure>
+          <div>
+            <h2>Three recipes in, one shopping list out</h2>
+            <p class="lead">
+              That is the whole job. You could do it by hand, but this way you can see how UAS behaves with your files.
+            </p>
+            <ol class="notes" aria-label="What happens in the clip">
+              <li>
+                <button type="button" data-at="0" data-phone="0">
+                  <b>You ask</b> in one sentence. No settings, no code.
+                </button>
+              </li>
+              <li>
+                <button type="button" data-at="4.4" data-phone="4.4">
+                  <b>It reads</b> the three recipes. Reading is fine, so it doesn’t bother you.
+                </button>
+              </li>
+              <li>
+                <button type="button" data-at="7.2" data-phone="7.2">
+                  <b>It stops.</b> It wants to make a file, so it shows you every line and waits.
+                </button>
+              </li>
+              <li>
+                <button type="button" data-at="11.8" data-phone="11.7">
+                  <b>You say yes.</b> It writes the list and tells you how it added things up.
+                </button>
+              </li>
+              <li>
+                <button type="button" data-at="17.8" data-phone="17.7">
+                  <b>Changed your mind?</b> Press Undo and the file is gone again.
+                </button>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap label" aria-labelledby="inside">
+        <h2 id="inside">What’s inside</h2>
+        <dl class="facts">
+          <div>
+            <dt>Good for</dt>
+            <dd>People who don’t code, and people who do</dd>
+          </div>
+          <div>
+            <dt>Works with</dt>
+            <dd>
+              Free online models from the first minute, a ChatGPT or GitHub Copilot plan, an API key, or a model on your
+              own computer
+            </dd>
+          </div>
+          <div>
+            <dt>Price</dt>
+            <dd>Free. You only pay for the model you pick</dd>
+          </div>
+          <div>
+            <dt>Skills</dt>
+            <dd>16 ready to add, or any GitHub link</dd>
+          </div>
+          <div>
+            <dt>Changed a file?</dt>
+            <dd>One click puts it back</dd>
+          </div>
+          <div>
+            <dt>Sends to us</dt>
+            <dd>Nothing</dd>
+          </div>
+          <div>
+            <dt>Best before</dt>
+            <dd>It is not version 1 yet, so expect rough edges</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="wrap" id="asks">
+        <h2>You decide how much it asks</h2>
+        <p class="lead">
+          The downloaded app starts on Auto, and UAS from the source starts on Ask. You can switch in the middle of a
+          chat.
+        </p>
+        <div class="label table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Setting</th>
+                <th scope="col">Does on its own</th>
+                <th scope="col">Asks you about</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Plan</th>
+                <td>Reads your files and writes a plan. It can’t change files at all</td>
+                <td>Going online</td>
+              </tr>
+              <tr>
+                <th scope="row">Ask</th>
+                <td>Reads your files</td>
+                <td>Every change and every command</td>
+              </tr>
+              <tr>
+                <th scope="row">Auto-edit</th>
+                <td>Changes files in the folder you work in</td>
+                <td>Commands, going online, other folders</td>
+              </tr>
+              <tr>
+                <th scope="row">Auto</th>
+                <td>Also runs safe commands, such as your tests</td>
+                <td>Everything else</td>
+              </tr>
+              <tr>
+                <th scope="row">Full auto</th>
+                <td>Nearly everything, in a closed area or a copy of your folder</td>
+                <td>Only the risky things below</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>
+            <b>It always asks</b> before it touches passwords and keys, spends money, installs something, deletes a lot,
+            or publishes your code. No setting turns that off.
+          </p>
+        </div>
+      </section>
+
+      <section class="wrap" id="skills">
+        <div class="skills">
+          <div>
+            <h2>It can learn a new job</h2>
+            <p>
+              A skill is a text that teaches the AI one kind of work: write tests, fill in a PDF, use your company’s
+              rules. People share them on GitHub, for Claude, Codex or opencode. UAS reads all three.
+            </p>
+            <p>Give it a name or a link:</p>
+            <pre><code>uas add superpowers</code></pre>
+            <p>
+              Then you get this label. It says where the thing comes from, what it can do on your computer, and what the
+              safety check found. Parts that can run commands stay off until you turn them on. You add it, or you don’t.
+            </p>
+          </div>
+          <figure>
+            <picture>
+              <source srcset="media/card-phone.webp" media="(width < 640px)" />
+              <img
+                src="media/card.webp"
+                alt="The label for Superpowers in UAS: it comes from github.com/obra/superpowers, has an MIT license, is not signed, can guide the agent with text and run commands on this computer, and the safety check found no problems. Buttons: Add, Pick some, Cancel."
+                width="1116"
+                height="1160"
+                loading="lazy"
+              />
+            </picture>
+            <figcaption>The real label for Superpowers, as UAS shows it.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="wrap" id="small-print">
+        <h2>The small print, in normal size</h2>
+        <div class="print">
+          <div class="label">
+            <h3>What you can count on</h3>
+            <dl class="facts">
+              <div>
+                <dt>Switched on at the start</dt>
+                <dd>Only the online models that come with the app. You turn on the rest</dd>
+              </div>
+              <div>
+                <dt>Privacy</dt>
+                <dd>
+                  With a model on your own computer, your words and files stay on it. With an online model, that company
+                  sees what you send. Once a day UAS looks on GitHub for new skills, when you open the Store
+                </dd>
+              </div>
+              <div>
+                <dt>Testing</dt>
+                <dd>More than 1,600 automatic tests run on every change</dd>
+              </div>
+              <div>
+                <dt>Languages</dt>
+                <dd>17, from English to Vietnamese and Arabic</dd>
+              </div>
+              <div>
+                <dt>Where it runs</dt>
+                <dd>As an app on Mac and Windows, in a terminal, or in your browser. It is the same chat everywhere</dd>
+              </div>
+              <div>
+                <dt>Code</dt>
+                <dd>
+                  <a href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System">Open on GitHub</a>, Apache 2.0
+                  license
+                </dd>
+              </div>
+            </dl>
+          </div>
+          <div class="label">
+            <h3>What it can’t do yet</h3>
+            <dl class="facts">
+              <div>
+                <dt>Open without a warning</dt>
+                <dd>No. Apple and Microsoft sell the signature that stops it, and we have not bought it</dd>
+              </div>
+              <div>
+                <dt>Be finished</dt>
+                <dd>It is not version 1 yet. You will find rough edges</dd>
+              </div>
+              <div>
+                <dt>Read minds</dt>
+                <dd>AI makes mistakes. That is why it shows you the change first</dd>
+              </div>
+              <div>
+                <dt>Undo everything</dt>
+                <dd>It can put files back that it edited. It can’t take back what a command did</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap" id="install">
+        <h2>Install it</h2>
+        <p class="lead">
+          Pick your computer, open the file, and start. Then add a model: a key, a plan, or one on your own computer.
+        </p>
+        <p class="go downloads">
+          <a
+            class="button"
+            href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/latest/download/UAS-mac-arm64.dmg"
+            >Mac with Apple chip</a
+          >
+          <a
+            class="button"
+            href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/latest/download/UAS-mac-x64.dmg"
+            >Mac with Intel chip</a
+          >
+          <a
+            class="button"
+            href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/latest/download/UAS-windows-x64.exe"
+            >Windows</a
+          >
+        </p>
+        <p class="after">
+          <b>On a Mac:</b> drag UAS to Applications. The first time, macOS stops it. Open System Settings, Privacy &amp;
+          Security, and click Open Anyway. Most Macs from 2021 on have an Apple chip.
+        </p>
+        <p><b>On Windows:</b> the first time, Windows warns you. Click More info, then Run anyway.</p>
+        <h3>Or in a terminal</h3>
+        <p>
+          You need <a href="https://nodejs.org/en/download">Node.js 22 or newer</a> and
+          <a href="https://git-scm.com/downloads">Git</a>. Copy all five lines and paste them.
+        </p>
+        <div class="label install">
+          <pre id="lines"><code>git clone https://github.com/MinhDuc2612/UAS-Universal-Agent-System.git uas
+cd uas
+npm install
+npm run compile
+npm link</code></pre>
+          <button class="button" type="button" id="copy">Copy the lines</button>
+        </div>
+        <p class="after">
+          If the last line says “permission denied”, type <code>sudo npm link</code> and your computer’s password.
+        </p>
+        <p>Now go to any folder and type <code>uas</code>. Pick a model in the menu, and say what you want.</p>
+        <p>If something is wrong, <code>uas doctor</code> tells you what, and offers to fix it.</p>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>
+        UAS stands for Universal Agent System.
+        <a href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System">Code</a>,
+        <a href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System/blob/main/docs/guides/start-here.md"
+          >guides</a
+        >, <a href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues">report a problem</a>.
+      </p>
+    </footer>
+    <script src="page.js"></script>
+  </body>
+</html>

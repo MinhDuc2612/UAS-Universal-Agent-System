@@ -1,0 +1,22 @@
+{
+  "wide": {
+    "length": 20.877,
+    "marks": {
+      "ask": 0,
+      "read": 4.4,
+      "wait": 7.2,
+      "done": 11.8,
+      "undo": 17.8
+    }
+  },
+  "phone": {
+    "length": 20.799,
+    "marks": {
+      "ask": 0,
+      "read": 4.4,
+      "wait": 7.2,
+      "done": 11.7,
+      "undo": 17.7
+    }
+  }
+}

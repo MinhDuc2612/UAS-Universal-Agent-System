@@ -1,0 +1,74 @@
+UAS — Universal Agent System
+Copyright 2026 UAS Contributors
+
+This product includes software derived from the following open-source
+projects, which are distributed under their original licenses:
+
+---
+
+ECC (Everything Claude Code)
+  Source: https://github.com/affaan-m/ECC
+  License: MIT
+  Copyright (c) 2026 affaan-m
+
+  UAS inherits capability assets (agents, skills, rules, commands, hooks,
+  workflows, contexts) from ECC through its Capability Ecosystem subsystem.
+  These assets retain their original MIT license and copyright notices.
+  No relicensing to Apache-2.0 is implied.
+
+  Audit snapshot: commit 4adeee6732a12d1540f49a4d50a38ce8c97f9a53 (2026-11-19)
+
+---
+
+Superpowers
+  Source: https://github.com/obra/superpowers
+  License: MIT
+  Copyright (c) 2025 Jesse Vincent
+
+  UAS imports capability assets (skills) from Superpowers through its
+  Capability Ecosystem subsystem (EC-010 Superpowers adapter).
+  These assets retain their original MIT license and copyright notices.
+  No relicensing to Apache-2.0 is implied.
+
+---
+
+Onest and Source Serif 4
+  License: SIL Open Font License 1.1
+  Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)
+  Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
+
+  The bundled variable fonts come from Google Fonts. Their licenses ship
+  in dashboard/public/fonts/ and site/fonts/ as Onest-OFL.txt and
+  SourceSerif4-OFL.txt.
+
+---
+
+Store logos (dashboard/src/assets/store/)
+  Most come from Simple Icons (https://simpleicons.org, CC0-1.0).
+  Context7, ECC, Firecrawl, gstack, Ponytail and Superpowers come from the
+  projects' own repositories and are changed to one colour.
+
+  Provider logos (dashboard/src/assets/providers/) come from Lobe Icons
+  (https://github.com/lobehub/lobe-icons, MIT, Copyright (c) 2023 LobeHub).
+
+  The names and logos are trademarks of their owners. UAS uses them only to
+  show which product or provider an entry is. They do not mean that the owners support UAS.
+
+---
+
+Additional third-party dependencies are listed in package.json and
+governed by their respective licenses. See node_modules/ for details.
+
+---
+
+Node.js (only in the installers for Mac and Windows)
+  Source: https://github.com/nodejs/node
+  License: MIT, with the licenses of its parts in uas/node
+
+---
+
+Git for Windows (only in the installer for Windows)
+  Source: https://github.com/git-for-windows/git/tree/v2.56.1.windows.2
+  License: GPL-2.0, in uas/git/LICENSE.txt
+
+  UAS starts it as a separate program and does not change it.

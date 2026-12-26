@@ -1,0 +1,419 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-24T04:00:00Z",
+  "packs": [
+    {
+      "id": "coding",
+      "name": "Coding helper",
+      "description": "Plan, write, test and review code, with current library docs.",
+      "entries": ["superpowers", "context7"]
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Look things up in documentation and public projects.",
+      "entries": ["context7", "deepwiki", "microsoft-learn"]
+    }
+  ],
+  "entries": [
+    {
+      "id": "superpowers",
+      "name": "Superpowers",
+      "description": "Step-by-step skills for planning, testing, debugging and reviewing code.",
+      "kinds": ["skill"],
+      "category": "coding",
+      "tags": ["planning", "testing", "debugging", "review"],
+      "source": {
+        "type": "github",
+        "repo": "obra/superpowers",
+        "ref": "522986dabe61efd8bee711a6ffe30df679cf6195"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/obra/superpowers",
+      "popular": true
+    },
+    {
+      "id": "ecc",
+      "name": "ECC",
+      "description": "A large set of agents, skills, commands and rules for coding in many languages.",
+      "kinds": ["agent", "skill", "command", "rule", "context", "workflow", "hook"],
+      "category": "coding",
+      "tags": ["agents", "rules", "security", "languages"],
+      "source": {
+        "type": "github",
+        "repo": "affaan-m/ECC",
+        "ref": "2cf567c031dc11b42375b90924b6bbeed6bed43e"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/affaan-m/ECC",
+      "popular": true
+    },
+    {
+      "id": "gstack",
+      "name": "gstack",
+      "description": "Skills for reviewing, testing and shipping agent-written code.",
+      "kinds": ["skill"],
+      "category": "coding",
+      "tags": ["review", "testing", "shipping"],
+      "source": {
+        "type": "github",
+        "repo": "garrytan/gstack",
+        "ref": "fab7520ebf22c2d5fac7dbe51363b72f4098b49c"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/garrytan/gstack"
+    },
+    {
+      "id": "ponytail",
+      "name": "Ponytail",
+      "description": "Skills that keep code short and simple.",
+      "kinds": ["skill"],
+      "category": "coding",
+      "tags": ["simple", "refactor"],
+      "source": {
+        "type": "github",
+        "repo": "DietrichGebert/ponytail",
+        "ref": "c01848810e995f356b91dfcf5d1d24fa8c5dda67"
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/DietrichGebert/ponytail"
+    },
+    {
+      "id": "context7",
+      "name": "Context7",
+      "description": "Gives the agent up-to-date documentation for code libraries.",
+      "kinds": ["mcp"],
+      "category": "research",
+      "tags": ["docs", "libraries"],
+      "app": "context7",
+      "source": {
+        "type": "mcp",
+        "server": {
+          "url": "https://mcp.context7.com/mcp"
+        }
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/upstash/context7",
+      "popular": true
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "description": "Answers questions about any public GitHub project.",
+      "kinds": ["mcp"],
+      "category": "research",
+      "tags": ["docs", "github"],
+      "app": "deepwiki",
+      "source": {
+        "type": "mcp",
+        "server": {
+          "url": "https://mcp.deepwiki.com/mcp"
+        }
+      },
+      "license": "Service",
+      "homepage": "https://docs.devin.ai/work-with-devin/deepwiki-mcp"
+    },
+    {
+      "id": "microsoft-learn",
+      "name": "Microsoft Learn",
+      "description": "Searches the official Microsoft documentation.",
+      "kinds": ["mcp"],
+      "category": "research",
+      "tags": ["docs", "azure", "windows"],
+      "source": {
+        "type": "mcp",
+        "server": {
+          "url": "https://learn.microsoft.com/api/mcp"
+        }
+      },
+      "license": "Service",
+      "homepage": "https://learn.microsoft.com/training/support/mcp"
+    },
+    {
+      "id": "filesystem",
+      "name": "Files",
+      "description": "Lets the agent read and write files in one folder you choose.",
+      "kinds": ["mcp"],
+      "category": "files",
+      "tags": ["files", "folder"],
+      "source": {
+        "type": "mcp",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "<folder path>"]
+        }
+      },
+      "license": "MIT / Apache-2.0",
+      "homepage": "https://github.com/modelcontextprotocol/servers"
+    },
+    {
+      "id": "memory",
+      "name": "Memory",
+      "description": "Remembers facts between chats in a local file.",
+      "kinds": ["mcp"],
+      "category": "productivity",
+      "tags": ["memory", "notes"],
+      "source": {
+        "type": "mcp",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-memory@2.2.4"]
+        }
+      },
+      "license": "MIT / Apache-2.0",
+      "homepage": "https://github.com/modelcontextprotocol/servers"
+    },
+    {
+      "id": "sequential-thinking",
+      "name": "Step-by-step thinking",
+      "description": "Helps the agent split a hard problem into small steps.",
+      "kinds": ["mcp"],
+      "category": "productivity",
+      "tags": ["thinking", "planning"],
+      "source": {
+        "type": "mcp",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-sequential-thinking@2.2.2"]
+        }
+      },
+      "license": "MIT / Apache-2.0",
+      "homepage": "https://github.com/modelcontextprotocol/servers"
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright",
+      "description": "Lets the agent open, click and test web pages in a browser.",
+      "kinds": ["mcp"],
+      "category": "web",
+      "tags": ["browser", "testing"],
+      "app": "playwright",
+      "source": {
+        "type": "mcp",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "@playwright/mcp@0.0.88"]
+        }
+      },
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/microsoft/playwright-mcp",
+      "popular": true
+    },
+    {
+      "id": "chrome-devtools",
+      "name": "Chrome DevTools",
+      "description": "Lets the agent inspect, debug and measure web pages in Chrome: its skills and its MCP server.",
+      "kinds": ["skill", "mcp"],
+      "category": "web",
+      "tags": ["browser", "debugging", "speed"],
+      "source": {
+        "type": "github",
+        "repo": "ChromeDevTools/chrome-devtools-mcp",
+        "ref": "926947a31681253ff8630990582988e2a820ab73",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "chrome-devtools-mcp@1.17.0"]
+        }
+      },
+      "license": "BSD-3-Clause",
+      "homepage": "https://github.com/ChromeDevTools/chrome-devtools-mcp"
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "description": "Reads and edits your Notion pages.",
+      "kinds": ["mcp"],
+      "category": "productivity",
+      "tags": ["notes", "wiki"],
+      "app": "notion",
+      "source": {
+        "type": "mcp",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "@notionhq/notion-mcp-server@2.7.0"],
+          "env": {
+            "NOTION_TOKEN": "<Notion token>"
+          }
+        }
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/makenotion/notion-mcp-server"
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "description": "Supabase's skills, with Supabase's own MCP server for your database. Read-only.",
+      "kinds": ["skill", "mcp"],
+      "category": "data",
+      "tags": ["database", "sql"],
+      "app": "supabase",
+      "source": {
+        "type": "github",
+        "repo": "supabase/agent-skills",
+        "ref": "c9be0e931b7930f7d02126d04774d904c381e7d7",
+        "path": "skills",
+        "server": {
+          "url": "https://mcp.supabase.com/mcp?read_only=true",
+          "headers": {
+            "Authorization": "Bearer <Supabase access token>"
+          }
+        }
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/supabase/agent-skills"
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "description": "Firecrawl's skills, with Firecrawl's own MCP server that reads web pages and sites as clean text.",
+      "kinds": ["skill", "mcp"],
+      "category": "research",
+      "tags": ["web", "scraping"],
+      "app": "firecrawl",
+      "source": {
+        "type": "github",
+        "repo": "firecrawl/firecrawl-claude-plugin",
+        "ref": "1378a50024342aadee5ff542e1bb09156bcccffb",
+        "server": {
+          "url": "https://mcp.firecrawl.dev/v2/mcp",
+          "headers": {
+            "Authorization": "Bearer <Firecrawl API key>"
+          }
+        }
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/firecrawl/firecrawl-claude-plugin"
+    },
+    {
+      "id": "brave-search",
+      "name": "Brave Search",
+      "description": "Searches the web with Brave.",
+      "kinds": ["mcp"],
+      "category": "research",
+      "tags": ["web", "search"],
+      "app": "brave",
+      "source": {
+        "type": "mcp",
+        "server": {
+          "command": "npx",
+          "args": ["-y", "@brave/brave-search-mcp-server@2.2.0"],
+          "env": {
+            "BRAVE_API_KEY": "<Brave Search API key>"
+          }
+        }
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/brave/brave-search-mcp-server"
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "description": "PayPal's skills and commands, with PayPal's own MCP server for payments, invoices and disputes.",
+      "kinds": ["skill", "command", "mcp"],
+      "category": "productivity",
+      "tags": ["payments", "invoices"],
+      "app": "paypal",
+      "source": {
+        "type": "github",
+        "repo": "paypal/AI-Toolkit",
+        "ref": "89ac03f4f7fe27a45163ebeae44a61899735cdd4",
+        "server": {
+          "url": "https://mcp.paypal.com/mcp",
+          "headers": {
+            "Authorization": "Bearer <PayPal access token>"
+          }
+        }
+      },
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/paypal/AI-Toolkit"
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "description": "Stripe's skills, with Stripe's own MCP server for payments, customers and billing.",
+      "kinds": ["skill", "mcp"],
+      "category": "productivity",
+      "tags": ["payments", "billing"],
+      "app": "stripe",
+      "source": {
+        "type": "github",
+        "repo": "stripe/ai",
+        "ref": "e6d591ccdc74f8a303709bbec7484fb43a3b4d7d",
+        "path": "skills",
+        "server": {
+          "url": "https://mcp.stripe.com",
+          "headers": {
+            "Authorization": "Bearer <Stripe agent API key>"
+          }
+        }
+      },
+      "license": "MIT",
+      "homepage": "https://github.com/stripe/ai"
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "description": "Neon's Postgres skills, with Neon's own MCP server for your databases and branches.",
+      "kinds": ["skill", "mcp"],
+      "category": "data",
+      "tags": ["database", "postgres"],
+      "app": "neon",
+      "source": {
+        "type": "github",
+        "repo": "neondatabase/agent-skills",
+        "ref": "5f2ade383126f871c904c69c166b07026709302a",
+        "path": "skills",
+        "server": {
+          "url": "https://mcp.neon.tech/mcp",
+          "headers": {
+            "Authorization": "Bearer <Neon API key>"
+          }
+        }
+      },
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/neondatabase/agent-skills"
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "description": "Cloudflare's skills for Workers and more, with Cloudflare's own MCP server for your account.",
+      "kinds": ["skill", "mcp"],
+      "category": "web",
+      "tags": ["workers", "hosting"],
+      "app": "cloudflare",
+      "source": {
+        "type": "github",
+        "repo": "cloudflare/skills",
+        "ref": "632f781b4a1f889050af7dbf70e83375135ba1ad",
+        "server": {
+          "url": "https://mcp.cloudflare.com/mcp",
+          "headers": {
+            "Authorization": "Bearer <Cloudflare API token>"
+          }
+        }
+      },
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/cloudflare/skills"
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "description": "Hugging Face skills for models, datasets and Spaces, with its own MCP server. No key needed.",
+      "kinds": ["skill", "mcp"],
+      "category": "research",
+      "tags": ["models", "datasets"],
+      "app": "huggingface",
+      "source": {
+        "type": "github",
+        "repo": "huggingface/skills",
+        "ref": "a36995947892afcd42e27f168c9d9962f54ff273",
+        "path": "skills",
+        "server": {
+          "url": "https://huggingface.co/mcp"
+        }
+      },
+      "license": "Apache-2.0",
+      "homepage": "https://github.com/huggingface/skills"
+    }
+  ]
+}

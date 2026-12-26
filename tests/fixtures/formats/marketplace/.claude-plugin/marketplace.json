@@ -1,0 +1,20 @@
+{
+  "name": "shop",
+  "plugins": [
+    { "name": "one", "source": "./plugins/one", "description": "First." },
+    { "name": "two", "source": "./plugins/two", "description": "Second." },
+    {
+      "name": "far",
+      "source": { "source": "github", "repo": "example/skills-repo" },
+      "description": "In another repo."
+    },
+    { "name": "bad", "source": "../../outside", "description": "Leaves the folder." },
+    {
+      "name": "picked",
+      "source": "./",
+      "strict": false,
+      "skills": ["./plugins/one/skills/one-skill"],
+      "description": "Names its own skill."
+    }
+  ]
+}

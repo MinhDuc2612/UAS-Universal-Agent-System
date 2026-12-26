@@ -1,0 +1,74 @@
+name: Release
+
+# A tag such as v0.2.0 makes a draft release with the Mac and Windows apps. A person reads it and publishes it.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: The tag, UAS and the app must have the same version
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [ "$(jq -r .version package.json)" = "$v" ]
+          [ "$(jq -r .version desktop/tauri.conf.json)" = "$v" ]
+          grep -q "UAS_VERSION = '$v'" src/runtime/factory.ts
+
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  mac:
+    needs: draft
+    strategy:
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+
+      - run: sh desktop/bundle.sh
+
+      - run: gh release upload "$GITHUB_REF_NAME" desktop/target/UAS-mac-*.dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  windows:
+    needs: draft
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - run: npm ci --ignore-scripts # better-sqlite3 brings a finished file, but tries to build
+
+      - run: sh desktop/bundle.sh
+
+      - run: gh release upload "$GITHUB_REF_NAME" desktop/target/UAS-windows-x64.exe
+        env:
+          GH_TOKEN: ${{ github.token }}
