@@ -40,7 +40,7 @@ A hook that calls `api.block(reason)` stops the action. That is not a failure: s
 ## A run that went wrong
 
 - Each run writes a trace to `.uas/traces/<runId>.jsonl` in the project folder.
-- The dashboard **Monitor** page shows the runs and the events of each run.
+- The page **Status › Monitor** in the app shows the runs and the events of each run.
 - `uas replay <runId>` rebuilds a run from its trace. Add `--run` to run it again with no side effects and see where it differs from the first run.
 - `uas run "…" --dry-run` uses the real model but changes nothing: file reads run; writes, edits and commands are only described, and no hook runs.
 - `uas run "…" --mock mocks.json` gives canned answers for some tools, for example `{ "bash": [{ "output": "3 failed" }, { "output": "all passed" }] }`. The answers go in order; the last one repeats.

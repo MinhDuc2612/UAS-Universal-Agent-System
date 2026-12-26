@@ -27,7 +27,7 @@ Every provider shows every way to add it. A way that is not allowed still shows,
 | Google | `plan` (Gemini) | Locked: Google allows only approved coding-app partners. Use a key. |
 | GitHub | `plan` (Copilot) | Copilot CLI sign-in and the optional Copilot SDK. Off by default. |
 | OpenRouter | `key` and `key-sign-in` | Works. See below. |
-| Hugging Face | `key` and `key-sign-in` | Key works. Sign-in is locked until the UAS owner makes the Hugging Face app (see below). |
+| Hugging Face | `key` and `key-sign-in` | Key works. Sign-in is locked until a maintainer makes the Hugging Face app (see below). |
 | xAI | `key` | Works |
 | xAI | `plan` (SuperGrok) | Locked: xAI has no official way for other apps. Use a key. |
 | Moonshot AI (Kimi) | `key` (Kimi API and Kimi Code) | Works |
@@ -40,8 +40,7 @@ Every provider shows every way to add it. A way that is not allowed still shows,
 | Alibaba Cloud | `key` (Qwen, Model Studio) | Works |
 | Alibaba Cloud | `plan` (Qwen) | Locked: the free sign-in closed on 2026-04-15. Use a key. |
 | Azure OpenAI, Gemini and Claude on Vertex AI, Claude on Bedrock | `cloud` | Configure the endpoint and models before enabling. |
-| Ollama | `cloud` | Use the official cloud CLI or a supported key | Your cloud bill |
-| `local` | Works |
+| Ollama | `local` | Works |
 | Any OpenAI- or Anthropic-format server | `custom` | Works |
 
 GitHub Models closed on 2026-07-30; use another provider.
@@ -126,7 +125,7 @@ Qwen keys work in one region only. Moonshot and Kimi Code have China hosts too. 
 Two ways on one row:
 
 - **Key:** make a fine-grained token with "Make calls to Inference Providers" at <https://huggingface.co/settings/tokens>. Paste it in Settings, or set `HF_TOKEN`.
-- **Sign in:** `uas auth login hf`, or **Settings › Providers › Hugging Face › Sign in**. This way is locked until the UAS owner makes the Hugging Face app (next section). Testers can set `UAS_HF_CLIENT_ID=<app id>`.
+- **Sign in:** `uas auth login hf`, or **Settings › Providers › Hugging Face › Sign in**. This way is locked until a maintainer makes the Hugging Face app (next section). Testers can set `UAS_HF_CLIENT_ID=<app id>`.
 
 The sign-in gives a token that expires, so it stays in the OS keychain. UAS checks expiration before each call and refreshes when needed, and a refresh needs the app ID. If the app ID is not set (a tester who dropped `UAS_HF_CLIENT_ID`), an expired token cannot refresh: it fails with `invalid_grant` and UAS removes it. Then sign in again with `uas auth login hf`, or set `HF_TOKEN`. `--save-to env` is refused: for `.env`, make an access token and set `HF_TOKEN`. UAS uses `HF_TOKEN` (shell or `.env`) first, then the sign-in. Saving a key in Settings signs you out of the sign-in.
 
@@ -143,11 +142,11 @@ Use is paid from your Hugging Face credits. Check your Hugging Face account for 
 
 Sign out with `uas auth logout hf`. UAS requests revocation at Hugging Face and deletes the local copy even if revocation fails. You can also remove UAS at <https://huggingface.co/settings/connected-applications>.
 
-## For the UAS owner: make the Hugging Face app
+## For maintainers: make the Hugging Face app
 
-Not needed before building. Until it is done, Hugging Face sign-in shows locked and `HF_TOKEN` works.
+Until this is done, Hugging Face sign-in shows locked and `HF_TOKEN` works.
 
-1. Sign in to huggingface.co as the UAS owner.
+1. Sign in to huggingface.co with the account that will own the app.
 2. Open <https://huggingface.co/settings/applications/new>.
 3. Name `UAS`; homepage: the UAS repo URL; logo optional.
 4. Scopes: tick only `inference-api`.

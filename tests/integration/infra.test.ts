@@ -1,5 +1,5 @@
 /**
- * UAS — Phase 5 infrastructure: workers (IF-005), environments (IF-006),
+ * UAS — Infrastructure: workers (IF-005), environments (IF-006),
  * migrations + ops templates (IF-007), signed offline updates (IF-012).
  */
 import Database from 'better-sqlite3';

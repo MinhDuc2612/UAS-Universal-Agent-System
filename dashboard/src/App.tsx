@@ -82,7 +82,7 @@ interface NavEntry {
   readonly more?: readonly ViewKey[];
 }
 
-/** Phase 7g: chat first. The other pages are tabs of five more entries. */
+/** Chat first. The other pages are tabs of five more entries. */
 const CHAT_ENTRY: NavEntry = { icon: MessagesSquare, label: 'chat.title', tabs: ['chat'] };
 const NAV: readonly NavEntry[] = [
   CHAT_ENTRY,
@@ -145,7 +145,7 @@ const MODE: Record<FooterMode, MessageKey> = {
   disconnected: 'mode.disconnected',
 };
 
-/** How long a toast stays (v3: 2.4 s). */
+/** How long a toast stays (2.4 s). */
 const TOAST_MS = 2400;
 
 /** HH:MM:SS (24 h, local time), the clock and stale-time format. */
@@ -297,7 +297,7 @@ export function App() {
   }, []);
 
   // While the API is unreachable, mark the document so the page dims, the
-  // session side panel locks and live actions lock (v3 rule 2).
+  // session side panel locks and live actions lock.
   useEffect(() => {
     document.body.classList.toggle('disconnected', !live);
   }, [live]);

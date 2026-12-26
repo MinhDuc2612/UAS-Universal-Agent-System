@@ -170,7 +170,7 @@ export type RuntimeEvent =
 
 export interface RunTaskOptions {
   readonly chat?: boolean;
-  /** Phase 7g: a turn of a live chat. */
+  /** A turn of a live chat. */
   readonly live?: ChatHooks | undefined;
   readonly approvalMode?: ApprovalMode;
   /** The task prompt. */
@@ -1100,7 +1100,7 @@ export function createRuntime(options: RuntimeOptions): UasRuntime {
     ];
     return new Set(urls.map((url) => safeOrigin(url ?? '')).filter((o): o is string => !!o));
   };
-  // Phase 7g: in a chat the approval mode decides if a command may run, so it needs a shell to run in.
+  // In a chat the approval mode decides if a command may run, so it needs a shell to run in.
   // Full auto asks nobody: there the command stays inside the system's sandbox. Runs without a mode keep
   // the old rule: no sandbox given, no commands.
   const systemSandbox = new SeatbeltSandbox([], homeTools());

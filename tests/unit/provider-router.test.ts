@@ -353,7 +353,7 @@ describe('ModelRouter.listModels', () => {
   });
 });
 
-describe('strict provider selection (Phase 7d)', () => {
+describe('strict provider selection', () => {
   const ask = (model: string): ChatRequest => ({ model, messages: [] });
 
   it('says no provider is on when none is registered', () => {

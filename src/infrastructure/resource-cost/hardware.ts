@@ -1,5 +1,5 @@
 /**
- * UAS — Hardware detection (M10, memory.md log #41).
+ * UAS — Hardware detection (RAM, CPU and GPU).
  *
  * Reads what the machine really has, for the dashboard Resources card:
  * - memory: unified (Apple Silicon — the GPU shares RAM) or discrete (RAM + VRAM);

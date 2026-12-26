@@ -1,4 +1,4 @@
-/** The notch page with real chats (Phase 7g Part 6). The window around it is Rust: `desktop/src/notch.rs`. */
+/** The notch page with real chats. The window around it is Rust: `desktop/src/notch.rs`. */
 import { expect, test } from '@playwright/test';
 import { E2E_KEY } from './server';
 

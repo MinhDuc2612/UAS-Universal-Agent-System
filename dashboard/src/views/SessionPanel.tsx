@@ -11,7 +11,7 @@ import { useT } from '../i18n';
 const time = (ts: string): string => new Date(ts).toTimeString().slice(0, 8);
 
 /**
- * The session side panel (v3, CC-022): the session's task and state, its
+ * The session side panel (CC-022): the session's task and state, its
  * waiting approval (Approve once / Deny), its trace and Stop. App shows it as
  * the page's third column (an overlay below 1200px) on any view. A session
  * with a task shows that task's trace (`GET /api/v1/runs/<taskId>`); an older
@@ -73,7 +73,7 @@ export function SessionPanel({
         ? () => api.decide(approval.id, 'stop')
         : undefined;
   const stoppable = stop !== undefined && (row.state === 'running' || row.state === 'blocked');
-  // Phase 7e: Monitor's per-run counts, from the trace this panel already reads.
+  // Monitor's per-run counts, from the trace this panel already reads.
   const tools = events.filter((e) => e.kind === 'tool.call').length;
   const risks = events.filter((e) => e.kind === 'risk').length;
 

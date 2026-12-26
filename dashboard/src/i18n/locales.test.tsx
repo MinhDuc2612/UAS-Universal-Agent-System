@@ -6,7 +6,7 @@ import en from './locales/en.json';
 import { I18nProvider, LOCALES } from './index';
 
 /**
- * CC-010 Job 7: the dashboard in 16 languages. `i18n.test.tsx` already checks
+ * CC-010: the dashboard in 17 languages. `i18n.test.tsx` already checks
  * each file has English's keys and `{slots}`; this checks the set is complete,
  * the files are really translated, and the picker switches the live menu.
  */
@@ -24,7 +24,7 @@ afterEach(() => {
   document.documentElement.dir = '';
 });
 
-describe('CC-010: 16 languages', () => {
+describe('CC-010: 17 languages', () => {
   it('has a file for each, and the picker lists them', () => {
     for (const l of WANTED) expect(LOCALES, l).toContain(l);
   });
@@ -66,7 +66,7 @@ async function renderApp(): Promise<void> {
   });
 }
 
-/** Phase 7e: the language picker is in Settings › General. */
+/** The language picker is in Settings › General. */
 function openSettings(): void {
   fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: en['nav.settings'] }));
 }

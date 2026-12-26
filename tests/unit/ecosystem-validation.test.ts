@@ -1,5 +1,5 @@
 /**
- * EC-006 import security validation + registry schema (Phase 0 ecosystem foundation).
+ * EC-006 import security validation + registry schema.
  */
 import { describe, expect, it } from 'vitest';
 import type { Capability } from '../../src/ecosystem/adapters/interface.js';

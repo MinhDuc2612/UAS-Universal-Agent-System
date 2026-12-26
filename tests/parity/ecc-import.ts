@@ -1,5 +1,5 @@
 /**
- * M7 parity helper: import the real ECC checkout at `reference/ECC`.
+ * Parity helper: import the real ECC checkout at `reference/ECC`.
  *
  * The audit snapshot counts are asserted as a **snapshot**, not a parity
  * claim (per the M7 spec): they pin the import to the audited commit

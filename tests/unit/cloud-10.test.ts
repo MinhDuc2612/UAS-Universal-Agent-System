@@ -83,6 +83,7 @@ it('validates API saves, audits names only, single-flights checks and never enab
     ).toBe(200);
     const checks = Promise.all([call('/check', {}), call('/check', {})]);
     await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+    await new Promise((r) => setTimeout(r, 300)); // a slow computer: the second request arrives too
     release();
     for (const res of await checks) expect(await res.json()).toEqual({ ok: true, message: 'OK' });
     expect(check).toHaveBeenCalledOnce();

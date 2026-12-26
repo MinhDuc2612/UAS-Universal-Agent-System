@@ -1,5 +1,5 @@
 /**
- * UAS — Errors that have no plain message yet (Phase 7g). UAS counts them, so
+ * UAS — Errors that have no plain message yet. UAS counts them, so
  * the most common ones get a real message next. Only the kind of an error is
  * kept: never its text, a path or a secret.
  */

@@ -1,4 +1,4 @@
-/** UAS — Limits: the user's own budget, and plans that report their use (Phase 7g). UAS warns, and never switches provider. */
+/** UAS — Limits: the user's own budget, and plans that report their use. UAS warns, and never switches provider. */
 import { planUsage } from '../infrastructure/resource-cost/plan-usage.js';
 import type { UasRuntime } from '../runtime/factory.js';
 import type { LimitRow } from './chat/contract.js';

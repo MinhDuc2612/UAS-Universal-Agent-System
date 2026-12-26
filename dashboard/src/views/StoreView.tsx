@@ -142,7 +142,7 @@ interface Problem {
 }
 
 /**
- * The Store (Phase 7g): find something, read its safety card, add it. Then
+ * The Store: find something, read its safety card, add it. Then
  * switch, update or remove it. The tools for people who make sources (sign,
  * approve, roll back) are in the fold at the end.
  */

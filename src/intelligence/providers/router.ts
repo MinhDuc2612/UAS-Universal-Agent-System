@@ -27,7 +27,7 @@ import type {
 import { CapabilityError, seesImages } from './capabilities.js';
 import { toProviderErrorFromUnknown } from './http.js';
 
-/** Clear guidance when every provider is off (Phase 7d). */
+/** Clear guidance when every provider is off. */
 export const NO_PROVIDER_ON =
   'No provider is on. Open Settings in the dashboard (uas serve) or run: uas provider on <name>';
 

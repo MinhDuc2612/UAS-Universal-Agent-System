@@ -109,7 +109,7 @@ describe('IP-004 integration: UasApiServer + typed SDK', () => {
     await server.close();
   });
 
-  it('GET /api/v1/models returns the price table of the config (Phase 7b, CC-023)', async () => {
+  it('GET /api/v1/models returns the price table of the config (CC-023)', async () => {
     const prices = { 'anthropic:claude-x': { inputPerMTokens: 3, outputPerMTokens: 15 } };
     const priced = createRuntime({
       provider: mockProvider({ responses: [] }),

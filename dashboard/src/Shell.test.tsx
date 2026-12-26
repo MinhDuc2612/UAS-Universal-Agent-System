@@ -104,7 +104,7 @@ describe('CC-020 v3 shell', () => {
     expect(screen.queryByText('Stays on this computer')).toBeNull();
   });
 
-  it('an entry with more than one page shows tabs; Settings › Basics has the language picker (Phase 7e)', async () => {
+  it('an entry with more than one page shows tabs; Settings › Basics has the language picker', async () => {
     server();
     render(<App />);
     await settle();

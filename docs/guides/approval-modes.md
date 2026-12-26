@@ -29,4 +29,4 @@ A command cannot use the internet, and it cannot open the rest of your home fold
 
 **Key files** (`.env`, `*.pem`, `~/.ssh`, ...): UAS asks before a command that names one. On a Mac the system also stops tools such as `cat` and `grep` from opening one that the command does not name. On Linux and Windows UAS asks when that could happen. A program such as `node` or `python` can still read a key file in your project. Do not keep real keys in a project that you use with full auto.
 
-The mode for new chats is in **Settings**, **Basics**.
+A new UAS starts in **Ask**. The mode for new chats is in **Settings**, **Basics**.

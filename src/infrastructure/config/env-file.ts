@@ -1,5 +1,5 @@
 /**
- * UAS — `~/.uas/.env`: provider API keys saved from Settings (Phase 7d).
+ * UAS — `~/.uas/.env`: provider API keys saved from Settings.
  * A variable already set in the shell wins. Writes are atomic and mode 0600.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';

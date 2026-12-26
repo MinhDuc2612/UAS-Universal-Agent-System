@@ -50,7 +50,7 @@ git -C reference/ECC checkout -q FETCH_HEAD
 - **No secrets.** CI scans each commit. A fake key in a test gets the comment `gitleaks:allow`.
 - **Look at your change** in light, dark and phone width. The design rules are in [docs/design.md](docs/design.md).
 
-The [README](README.md#parts-of-the-repo) shows where things are. When you change an adapter, change its part of the [threat model](docs/threat-model.md) too.
+The [README](README.md#work-on-uas) shows where things are. When you change an adapter, change its part of the [threat model](docs/threat-model.md) too.
 
 ## License
 

@@ -1,5 +1,5 @@
 /**
- * M7 — ECC Ecosystem Import parity test.
+ * ECC Ecosystem Import parity test.
  *
  * Imports the real ECC checkout at `reference/ECC` and asserts, for all seven
  * capability kinds: the audit-snapshot count, full provenance, a recorded
@@ -15,7 +15,7 @@ import { countByKind, importCapabilities } from '../../src/ecosystem/importer.js
 import { createEccAdapter } from '../../src/ecosystem/adapters/ecc.js';
 import { AUDIT_COMMIT, ECC_ROOT, SNAPSHOT_COUNTS } from './ecc-import.js';
 
-describe('M7 ECC import (real repo)', () => {
+describe('ECC import (real repo)', () => {
   it('the ECC reference checkout is present', () => {
     expect(existsSync(ECC_ROOT)).toBe(true);
   });

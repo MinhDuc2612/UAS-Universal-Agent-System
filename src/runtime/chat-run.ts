@@ -1,5 +1,5 @@
 /**
- * UAS — What a chat adds to an agent run (Phase 7g): live events, the project's
+ * UAS — What a chat adds to an agent run: live events, the project's
  * notes, the user's skills, and which part of a long chat the model sees.
  */
 import { say } from '../control/messages/index.js';

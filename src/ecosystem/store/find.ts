@@ -1,5 +1,5 @@
 /**
- * UAS — Smart add (Phase 7g): find a skill or plugin that fits the task. The
+ * UAS — Smart add: find a skill or plugin that fits the task. The
  * Store list on this computer comes first. Only when it has nothing does UAS
  * ask GitHub, without a sign-in. Nothing is fetched or added here: the user
  * opens the safety card of an offer, and adds it with a click.

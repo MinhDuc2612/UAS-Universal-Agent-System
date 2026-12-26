@@ -102,7 +102,7 @@ async function streamEvents(base: string, taskId: string): Promise<Array<Record<
 }
 
 describe('approval gate over the API', () => {
-  it('GET /api/v1/tasks: the task is blocked while it waits, then done with its session (Phase 7b)', async () => {
+  it('GET /api/v1/tasks: the task is blocked while it waits, then done with its session', async () => {
     const { base } = await setup();
     const taskId = await startTask(base);
     const approval = await waitForApproval(base);

@@ -1,5 +1,5 @@
 /**
- * UAS — health checks and their fixes (CC-001 `uas doctor`, CC-002 "Fix it" page, Phase 7g).
+ * UAS — health checks and their fixes (CC-001 `uas doctor`, CC-002 "Fix it" page).
  *
  * No model call. With only local models on, no check leaves this computer.
  */

@@ -10,7 +10,7 @@
  *
  * ponytail: regex heuristics only, no sandboxed trial run. Good enough to stop
  * the known-bad shapes; a determined attacker can evade it. Add the sandboxed
- * trial alongside the ECC import adapter (M7).
+ * trial alongside the ECC import adapter.
  */
 import { findPotentialSecrets } from '../runtime/memory/secret-scanner.js';
 import type { Capability } from './adapters/interface.js';

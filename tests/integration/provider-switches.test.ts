@@ -6,7 +6,7 @@ const cfg = (raw: Record<string, unknown>) => UasConfigSchema.parse(raw);
 const ids = (raw: Record<string, unknown>) => [...buildProviderRouter(cfg(raw)).providerIds].sort();
 afterEach(() => vi.unstubAllEnvs());
 
-describe('Phase 7d: nothing is on by default', () => {
+describe('Nothing is on by default', () => {
   it('registers no provider with an empty config, even with keys in the environment', () => {
     vi.stubEnv('ANTHROPIC_API_KEY', 'sk-test');
     expect(ids({})).toEqual([]);

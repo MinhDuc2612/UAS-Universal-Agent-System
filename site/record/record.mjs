@@ -1,5 +1,5 @@
 /**
- * Records the clip and the pictures of the landing page from the real UAS: the real service, the
+ * Records the clip and the pictures of the landing page, and docs/screenshots, from the real UAS: the real service, the
  * real app, a real folder. Only the model is a script, so the clip is the same every time.
  *
  *   npm run compile && node site/record/record.mjs
@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
 const media = join(here, '../media');
+const shots = join(repo, 'docs/screenshots');
 const { chromium } = createRequire(join(repo, 'dashboard/package.json'))('@playwright/test');
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -237,7 +238,42 @@ async function clip(name, size, width) {
   return { length, marks };
 }
 
+/** The four pictures of the README and the guides. `ask` stops at the question before the write. */
+async function picture(name, { size, theme = 'light', locale = 'en', ask = false }) {
+  steps.splice(0, steps.length, ...script);
+  rmSync(join(work, 'shopping-list.md'), { force: true });
+  const context = await browser.newContext({ viewport: size });
+  await context.addInitScript(
+    ([t, l]) => {
+      localStorage.setItem('uas-theme', t);
+      localStorage.setItem('uas-locale', l);
+    },
+    [theme, locale]
+  );
+  const page = await context.newPage();
+  await page.goto(`${url}/#token=${KEY}`);
+  if (size.width < 900) await page.locator('.open-menu').click();
+  if (ask) {
+    await page.getByRole('button', { name: '+ New chat' }).click();
+    await page.waitForTimeout(900); // the new chat opens
+    await page.getByRole('combobox', { name: /Ask anything/ }).fill('Make one shopping list from my three recipes');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('group', { name: 'Change shopping-list.md?' }).waitFor();
+  } else await page.getByRole('combobox').first().waitFor();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+  if (ask) {
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await page.getByText('The list is in').first().waitFor();
+  }
+  await context.close();
+}
+
 try {
+  await picture('desktop', { size: { width: 1360, height: 860 } });
+  await picture('arabic', { size: { width: 1360, height: 860 }, locale: 'ar' });
+  await picture('dark', { size: { width: 1360, height: 960 }, theme: 'dark', ask: true });
+  await picture('phone', { size: { width: 390, height: 844 }, ask: true });
   const wide = await clip('job', { width: 1180, height: 880 }, 1770);
   const phone = await clip('job-phone', { width: 390, height: 844 }, 780);
   writeFileSync(join(media, 'job.json'), `${JSON.stringify({ wide, phone }, null, 2)}\n`);

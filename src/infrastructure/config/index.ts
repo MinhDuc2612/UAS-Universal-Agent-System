@@ -46,7 +46,7 @@ const DEFAULT_HIGH_RISK_PATHS = [
   'package-lock.json',
 ];
 
-/** The bar on top of the screen while the desktop app is hidden (Phase 7g). */
+/** The bar on top of the screen while the desktop app is hidden. */
 export const NOTCH_ITEMS = ['status', 'approvals', 'quickAsk', 'alerts', 'limits', 'resources', 'modeSwitch'] as const;
 /** The numbers the closed bar can show; the user picks them. */
 export const NOTCH_METRICS = ['cpu', 'gpu', 'ram', 'disk', 'temp', 'net'] as const;

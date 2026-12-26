@@ -1,4 +1,4 @@
-/** Every doctor check that can fail, and every fix (Phase 7g Part 5). */
+/** Every doctor check that can fail, and every fix. */
 import {
   chmodSync,
   existsSync,

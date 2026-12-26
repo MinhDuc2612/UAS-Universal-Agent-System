@@ -1,5 +1,5 @@
 /**
- * Dashboard E2E for the advanced views (CC-004 … CC-009, Phase 3 P1): a real
+ * Dashboard E2E for the advanced views (CC-004 … CC-009): a real
  * browser against the real UAS API server (e2e/server.ts).
  */
 import { readFileSync } from 'node:fs';
@@ -38,7 +38,7 @@ test('workflow: tasks run, the gate waits with their output, Approve completes i
 
 test('memory: add, read, replace with a new version, search', async ({ page }) => {
   await open(page, 'Settings', 'Memory');
-  // Phase 7e: no empty side box; the panel shows once a memory is picked.
+  // No empty side box; the panel shows once a memory is picked.
   await expect(page.getByRole('complementary', { name: 'Memory detail' })).toBeHidden();
   await page.getByRole('button', { name: '+ Add memory' }).click();
   await page.getByLabel('Title').fill('E2E uses pnpm');

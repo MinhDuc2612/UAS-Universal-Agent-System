@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Advanced } from './Advanced';
 
-describe('Advanced (Phase 7e)', () => {
+describe('Advanced', () => {
   it('is closed by default and holds what it is given', () => {
     render(
       <Advanced>

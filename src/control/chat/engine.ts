@@ -1,5 +1,5 @@
 /**
- * UAS — The chat engine (Phase 7g, Part 3). It lives in the service, so a chat
+ * UAS — The chat engine. It lives in the service, so a chat
  * keeps working when its window closes, and the terminal, the app and the notch
  * show the same chat.
  *

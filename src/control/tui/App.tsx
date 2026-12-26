@@ -1,5 +1,5 @@
 /**
- * UAS — The terminal chat (Phase 7g, Part 3). It takes the whole terminal and
+ * UAS — The terminal chat. It takes the whole terminal and
  * scrolls its own history. The chat itself lives in the service: closing this
  * window stops nothing.
  */

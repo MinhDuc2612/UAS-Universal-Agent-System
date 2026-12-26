@@ -8,7 +8,7 @@ const num = (bytes: number): string => (bytes / 2 ** 30).toFixed(1);
 const gb = (bytes: number): string => `${num(bytes)} GB`;
 const pct = (share: number): string => `${Math.round(share * 100)}%`;
 const speed = (b: number): string => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB/s` : `${Math.round(b / 1e3)} KB/s`);
-/** From this share on, the bar is `--warn` (v3: "high"). */
+/** From this share on, the bar is `--warn` ("high"). */
 export const HIGH = 0.8;
 
 /** One cell; no `share` = nothing real to measure, so no bar. `short` is the text on the notch bar. */
@@ -126,7 +126,7 @@ export function resources(hw: HardwareInfo, t: ReturnType<typeof useT>): Resourc
 }
 
 /**
- * Resources (memory.md log #41; v3 layout CC-021), in three groups: compute
+ * Resources (CC-021), in three groups: compute
  * (CPU, GPU), memory (RAM, disk), heat and network. One request, polled, so
  * every number is live; a bar where there is a share to show.
  */
