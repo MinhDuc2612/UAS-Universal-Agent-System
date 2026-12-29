@@ -1,5 +1,7 @@
 # UAS — Universal Agent System
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/minhduc2612-uas-universal-agent-system-jqgkv7?v=e74961d59b517c80cb27dfde5115d92a)](https://m8ven.ai/mcp/minhduc2612-uas-universal-agent-system-jqgkv7?s=readme)
+
 One agent system for every model. Chat, write code and run agents with a cloud model, a plan that you already pay for, or a model on your own computer.
 
 ![The UAS app: it asks before it writes a file](docs/screenshots/dark.png)
