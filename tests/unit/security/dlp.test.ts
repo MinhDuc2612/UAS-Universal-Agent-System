@@ -21,7 +21,7 @@ describe('DlpFilter (SG-011)', () => {
   describe('secret detection (reuses SG-003 shapes)', () => {
     it('blocks a known provider API key before a cloud call (fail closed)', () => {
       const dlp = new DlpFilter();
-      const result = dlp.checkOutbound('key=sk-abcdef1234567890abcdef', { destination: 'https://api.example.com' }); // gitleaks:allow (fake)
+      const result = dlp.checkOutbound('key=sk-abcdef1234567890abcdef', { destination: 'https://api.example.com' });
       expect(result.blocked).toBe(true);
       expect(result.decision).toBe('block');
       expect(result.value).toBeUndefined();

@@ -48,7 +48,7 @@ export async function loginCloud(id: CloudId, fields: CloudFields, run?: Command
     const child = execFile(
       program!,
       args,
-      { shell: false, timeout: 300000, maxBuffer: 65536, killSignal: 'SIGKILL' },
+      { shell: false, timeout: 300000, maxBuffer: 65536, killSignal: 'SIGKILL', windowsHide: true },
       (err) => resolve(!err)
     );
     child.stdin?.on('error', () => undefined);

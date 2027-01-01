@@ -10,9 +10,10 @@
  * store refuses; it never falls back to a plain file.
  */
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { renameSync } from '../infrastructure/files.js';
 
 export interface TokenSet {
   readonly accessToken: string;
@@ -95,7 +96,7 @@ function decode(text: string): TokenSet | undefined {
 }
 
 /** The full path: Windows looks for a bare name in the current folder first, and that can be a strange project. */
-const powershell = (): string =>
+export const powershell = (): string =>
   join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 /** base64 in, base64 out, encrypted or decrypted for this Windows user. */
 const dpapi = (way: 'Protect' | 'Unprotect'): string[] => [

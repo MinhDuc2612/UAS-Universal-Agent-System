@@ -113,6 +113,7 @@ test('pictures: off at first, then make, stop, see it big, and change it', async
 });
 
 test('a voice and a song get a player, also after a reload', async ({ page, request }) => {
+  test.skip(process.platform === 'win32', 'only a Mac makes voices');
   const dir = join(root, 'sounds');
   const folder = fakeComfy(dir);
   fakeVoice(dir);

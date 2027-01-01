@@ -8,6 +8,9 @@ import react from '@vitejs/plugin-react';
 // relative URLs (no CORS, no hardcoded port). In production the built app is
 // served by `uas serve`, which hosts the API and the static files on one origin.
 export default defineConfig({
+  // Relative paths, so the dashboard also works from the site relay of the
+  // phone (`/r/<code>/`) and not only from the root of `uas serve`.
+  base: './',
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   plugins: [react(), tailwindcss()],
   server: {

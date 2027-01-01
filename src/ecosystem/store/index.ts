@@ -14,7 +14,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -64,6 +63,7 @@ import {
   type AddSource,
   type FetchOptions,
 } from './source.js';
+import { dropSync, renameSync } from '../../infrastructure/files.js';
 
 export { StoreError } from './source.js';
 export type * from './contract.js';
@@ -244,7 +244,7 @@ export class Store {
           : input.trim();
       const got = await this.get(at, staging);
       if ('choose' in got) {
-        rmSync(staging, { recursive: true, force: true });
+        dropSync(staging);
         return {
           choose: got.choose.map((p) => ({
             input: `${p.name}@${again}`,
@@ -255,7 +255,7 @@ export class Store {
       }
       return await this.stage(again, entry, got, staging);
     } catch (err) {
-      rmSync(staging, { recursive: true, force: true });
+      dropSync(staging);
       throw err;
     }
   }
@@ -510,8 +510,7 @@ export class Store {
       this.save(items, item?.auto !== undefined ? [...new Set([...this.declined(), id])] : undefined);
       this.options.capabilities.remove(id);
       await this.options.reload();
-      for (const p of item?.plugins ?? [])
-        rmSync(join(this.options.home, 'plugins', p), { recursive: true, force: true });
+      for (const p of item?.plugins ?? []) dropSync(join(this.options.home, 'plugins', p));
       if (secrets.length > 0) {
         const store = await this.options.secrets();
         for (const name of secrets) store.delete(name);
@@ -858,7 +857,7 @@ export class Store {
       rmSync(dir, { recursive: true, force: true });
       if (existsSync(old)) renameSync(old, dir);
     });
-    cleanup.push(() => rmSync(old, { recursive: true, force: true }));
+    cleanup.push(() => dropSync(old));
   }
 
   // ── small helpers ─────────────────────────────────────────────────

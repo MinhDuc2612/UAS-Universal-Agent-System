@@ -64,6 +64,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('says that it loads, until the list is there', async () => {
+  let ready = (_: Awaited<ReturnType<typeof api.storeCatalog>>): void => undefined;
+  vi.spyOn(api, 'storeCatalog').mockReturnValue(new Promise((done) => (ready = done)));
+  render(<StoreView connection="connected" />);
+  expect(screen.getByText('Loading…')).toBeVisible();
+  ready({ packs: [], entries: [entry('alpha', 'Alpha', 'coding')] });
+  await screen.findByText('Alpha');
+  expect(screen.queryByText('Loading…')).toBeNull();
+});
+
 it('finds, shows the safety card, and adds only what is chosen', async () => {
   const check = vi.spyOn(api, 'storePlan').mockResolvedValue({ plan });
   const add = vi.spyOn(api, 'storeAdd').mockResolvedValue({ item });

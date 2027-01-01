@@ -42,7 +42,7 @@ describe('importCapabilities', () => {
     // Plant a GitHub token in an agent file → EC-006 scan must fail.
     writeFileSync(
       join(root, 'agents/leaky.md'),
-      '---\nname: leaky\ndescription: has a secret\n---\n\n# Leaky\n\ntoken: ghp_abcdefghijklmnop1234\n' // gitleaks:allow (fake)
+      '---\nname: leaky\ndescription: has a secret\n---\n\n# Leaky\n\ntoken: ghp_abcdefghijklmnop1234\n'
     );
     const registry = new CapabilityRegistry();
     const result = await importCapabilities(createEccAdapter({ sourceVersion: VERSION }), registry, root);

@@ -126,7 +126,9 @@ describe('OllamaAdapter (IN-005)', () => {
     const adapter = new OllamaAdapter({ fetch });
     const res = await adapter.chat(req());
     expect(res.stopReason).toBe('toolCall');
-    expect(res.content).toEqual([{ type: 'toolCall', id: 'ollama_0', name: 'get_weather', input: { city: 'Hanoi' } }]);
+    expect(res.content).toEqual([
+      { type: 'toolCall', id: expect.any(String), name: 'get_weather', input: { city: 'Hanoi' } },
+    ]);
   });
 
   it('sends tool definitions to the server', async () => {
@@ -145,11 +147,15 @@ describe('OllamaAdapter (IN-005)', () => {
         ],
       })
     );
+    // Ollama reads the name only inside `function`: without it, the model saw tools with no names.
     expect(callBody(calls[0]!).tools).toEqual([
       {
-        name: 'get_weather',
-        description: 'Get the weather',
-        parameters: { type: 'object', properties: { city: { type: 'string' } } },
+        type: 'function',
+        function: {
+          name: 'get_weather',
+          description: 'Get the weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } },
+        },
       },
     ]);
   });
@@ -208,7 +214,9 @@ describe('OllamaAdapter (IN-005)', () => {
     expect(done?.type).toBe('done');
     if (done?.type === 'done') {
       expect(done.response.stopReason).toBe('toolCall');
-      expect(done.response.content).toEqual([{ type: 'toolCall', id: 'ollama_0', name: 'search', input: { q: 'x' } }]);
+      expect(done.response.content).toEqual([
+        { type: 'toolCall', id: expect.any(String), name: 'search', input: { q: 'x' } },
+      ]);
     }
   });
 

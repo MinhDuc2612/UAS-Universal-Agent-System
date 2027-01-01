@@ -12,29 +12,42 @@
  * conflicting merge keeps both for a human to look at.
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { AuditLog } from '../security/audit-log.js';
+import { heard, workFolder } from '../security/programs.js';
 import { trailerBlock, type Provenance } from './provenance.js';
 import { ReviewBlocked, type ReviewGate, type ReviewOverride } from './review.js';
 
 const run = promisify(execFile);
+/** Without it, Git for Windows stops at 260 letters. */
+export const LONG_PATHS = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
 
 export class GitError extends Error {}
 
 /** Run git in `cwd`; stdout, or a GitError carrying git's own message. */
 export async function git(cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv): Promise<string> {
   try {
-    return (
-      await run('git', [...args], {
-        cwd,
-        maxBuffer: 64 * 1024 * 1024,
-        windowsHide: true,
-        ...(env !== undefined ? { env } : {}),
-      })
-    ).stdout;
+    const started = run('git', [...LONG_PATHS, ...args], {
+      cwd: workFolder(cwd),
+      maxBuffer: 64 * 1024 * 1024,
+      windowsHide: true,
+      ...(env !== undefined ? { env } : {}),
+    });
+    heard(started.child);
+    return (await started).stdout;
   } catch (err) {
     const e = err as { stderr?: string; message: string };
     throw new GitError(`git ${args[0] ?? ''}: ${(e.stderr || e.message).trim()}`);
@@ -204,6 +217,8 @@ export class WorktreeManager {
     await this.exclude();
     const path = join(await this.dir(), id);
     const branch = `${BRANCH_PREFIX}${id}`;
+    // Git makes the branch first and leaves it when the folder is in the way.
+    if (existsSync(path) && readdirSync(path).length > 0) throw new GitError(`"${path}" is not empty`);
     await git(this.repo.cwd, ['worktree', 'add', '-q', '-b', branch, path, from]);
     this.audit?.record({ action: 'worktree.create', target: path, outcome: 'ok', context: { branch } });
     return { id, path, branch };
@@ -335,7 +350,13 @@ export class WorktreeManager {
   async remove(id: string): Promise<void> {
     const wt = await this.get(id);
     if (!wt) return;
-    await git(this.repo.cwd, ['worktree', 'remove', '--force', wt.path]);
+    try {
+      await git(this.repo.cwd, ['worktree', 'remove', '--force', wt.path]);
+    } catch (error) {
+      // Windows keeps a folder that a program still uses. Git has forgotten the copy by then: finish the rest.
+      if ((await this.get(id)) !== undefined) throw error;
+      await rm(wt.path, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
+    }
     await git(this.repo.cwd, ['branch', '-D', wt.branch]);
     this.audit?.record({ action: 'worktree.remove', target: wt.path, outcome: 'ok', context: { branch: wt.branch } });
   }

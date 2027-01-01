@@ -1,11 +1,11 @@
 """Harbor adapter: run UAS on Terminal-Bench (https://www.tbench.ai).
 
 Each task container gets the prebuilt UAS bundle (see build-bundle.sh), a config with only
-the NVIDIA NIM provider, and `uas run "<task>" --yes`. `--yes` works only inside a container.
+the provider of the chosen model, and `uas run "<task>" --yes`. `--yes` works only inside a container.
 
     sh scripts/terminal-bench/run.sh        # all tasks; add `-l 1` for one task
 
-Env: UAS_BUNDLE (default dist/terminal-bench/uas-linux-x64.tgz), UAS_MAX_ITERATIONS (default 100).
+Env: UAS_BUNDLE (default dist/terminal-bench/uas-linux-x64.tgz), UAS_MAX_ITERATIONS (default 500).
 """
 
 import json
@@ -20,8 +20,59 @@ from harbor.models.agent.context import AgentContext
 
 REPO = Path(__file__).resolve().parents[2]
 BUNDLE = Path(os.environ.get("UAS_BUNDLE", REPO / "dist" / "terminal-bench" / "uas-linux-x64.tgz"))
-NIM_URL = "https://integrate.api.nvidia.com/v1"
+# Model prefix -> provider settings: `-m nim/<model id>` (free) or `-m openrouter/<model id>` (paid).
+PROVIDERS = {
+    "nim": {"baseUrl": "https://integrate.api.nvidia.com/v1", "apiKeyEnv": "UAS_NIM_API_KEY"},
+    "openrouter": {"baseUrl": "https://openrouter.ai/api/v1", "apiKeyEnv": "OPENROUTER_API_KEY"},
+}
 USAGE = re.compile(r"in \d+ iteration\(s\), (\d+)→(\d+) tokens")
+
+# Terminal-Bench 4.1 gives every task 8 hours. run.sh raises Harbor's own limit, so that waiting
+# for a rate-limited key does not use that time; this script then keeps the 8 hours itself.
+WORK_SEC = 28800
+MAX_WAIT_SEC = 86400
+
+RUN_LOOP = r"""
+log=/logs/agent/uas.txt; out=/tmp/uas-run.txt
+had=0; [ -e .uas ] && had=1
+used=0; waited=0; limited=0; other=0; code=0
+go() {
+  t0=$(date +%s)
+  uas run "$@" --max-iterations "$STEPS" --yes > "$out" 2>&1 < /dev/null
+  cat "$out" >> "$log"
+  took=$(( $(date +%s) - t0 )); used=$((used + took))
+}
+go "$TASK"
+while grep -q '^error: Provider error' "$out"; do
+  # The money of a paid key is gone: waiting does not help, and it is not a fail of UAS.
+  if grep -qiE '^error: Provider error.*(HTTP 402|key limit|credits)' "$out"; then code=76; break; fi
+  sid=$(sed -n 's/^session: //p' "$out" | tail -1)
+  [ -n "$sid" ] && [ "$used" -lt "$WORK_SEC" ] || break
+  if grep -q '^error: Provider error.*429' "$out"; then
+    # The free key refuses for hours at a time. Wait; never end the task as a fail because of it.
+    [ "$took" -gt 60 ] && limited=0
+    limited=$((limited + 1)); nap=$((limited * 60)); [ "$nap" -gt 600 ] && nap=600
+    if [ "$waited" -ge "$MAX_WAIT_SEC" ]; then code=75; break; fi
+    waited=$((waited + nap))
+  else
+    [ "$took" -gt 60 ] && other=0
+    other=$((other + 1)); [ "$other" -gt 5 ] && break
+    nap=$((other * 30))
+  fi
+  echo "--- provider error: wait ${nap}s, worked ${used}s, waited ${waited}s" >> "$log"
+  sleep "$nap"
+  go 'Continue the task from where you stopped.' --session "$sid"
+done
+[ "$had" = 0 ] && [ -d .uas ] && mv .uas /logs/agent/uas-data
+grep -h 'iteration(s),' "$log"; tail -3 "$log"
+exit $code
+"""
+
+
+def run_command(instruction: str, steps: int) -> str:
+    """The shell command for one task. Exit 75 = the key stayed blocked, 76 = no money left: errors, not a score of 0."""
+    head = f"TASK={shlex.quote(instruction)}; STEPS={steps}; WORK_SEC={WORK_SEC}; MAX_WAIT_SEC={MAX_WAIT_SEC}"
+    return head + RUN_LOOP
 
 
 class UasAgent(BaseInstalledAgent):
@@ -32,10 +83,11 @@ class UasAgent(BaseInstalledAgent):
     def get_version_command(self) -> str | None:
         return "uas --version"
 
-    def _model(self) -> str:
-        if not self.model_name:
-            raise ValueError("Pass a model: -m nim/<model id>")
-        return self.model_name.removeprefix("nim/")
+    def _model(self) -> tuple[str, str]:
+        provider, _, model = (self.model_name or "").partition("/")
+        if provider not in PROVIDERS or not model:
+            raise ValueError(f"Pass a model: -m <{'|'.join(PROVIDERS)}>/<model id>")
+        return provider, model
 
     async def install(self, environment: BaseEnvironment) -> None:
         await environment.upload_file(BUNDLE, "/tmp/uas.tgz")
@@ -49,13 +101,16 @@ class UasAgent(BaseInstalledAgent):
         )
 
     async def configure(self, environment: BaseEnvironment) -> None:
-        model = self._model()
+        provider, model = self._model()
         config = {
             "defaultModel": model,
-            "routes": [{"match": model, "provider": "nim"}],
-            "providers": {
-                "nim": {"baseUrl": NIM_URL, "models": [model], "apiKeyEnv": "UAS_NIM_API_KEY", "enabled": True}
-            },
+            # Docker with 8 GB looks like a weak computer: UAS would then cut its context to 8192 tokens.
+            "lowEnd": "off",
+            # GLM can think for 10+ minutes on one answer. UAS then stops waiting, and the paid answer is lost.
+            # Of 1562 answers in a run, 8 were longer than this.
+            "maxAnswerTokens": 32000,
+            "routes": [{"match": model, "provider": provider}],
+            "providers": {provider: {**PROVIDERS[provider], "models": [model], "enabled": True}},
         }
         await self.exec_as_agent(
             environment,
@@ -67,26 +122,12 @@ class UasAgent(BaseInstalledAgent):
 
     @with_prompt_template
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
-        steps = int(os.environ.get("UAS_MAX_ITERATIONS", "100"))
-        flags = f"--max-iterations {steps} --yes > /tmp/uas-run.txt 2>&1; cat /tmp/uas-run.txt >> $log"
-        # A free endpoint can time out (HTTP 504) after UAS's own retry. Then resume the same
-        # session after a pause, up to 5 times. A failed run still ends normally, so the verifier
-        # grades what UAS left. UAS keeps its data in ./.uas; move a new one to the logs.
+        steps = int(os.environ.get("UAS_MAX_ITERATIONS", "500"))
+        key = PROVIDERS[self._model()[0]]["apiKeyEnv"]
         result = await self.exec_as_agent(
             environment,
-            command=(
-                "log=/logs/agent/uas.txt; had=0; [ -e .uas ] && had=1; "
-                f"uas run {shlex.quote(instruction)} {flags}; "
-                "for i in 1 2 3 4 5; do "
-                "grep -q '^error: Provider error' /tmp/uas-run.txt || break; "
-                "sid=$(sed -n 's/^session: //p' /tmp/uas-run.txt | tail -1); [ -n \"$sid\" ] || break; "
-                "echo \"--- provider error: resume $i\" >> $log; sleep $((i * 30)); "
-                f"uas run 'Continue the task from where you stopped.' --session \"$sid\" {flags}; "
-                "done; "
-                "[ $had = 0 ] && [ -d .uas ] && mv .uas /logs/agent/uas-data; "
-                "grep -h 'iteration(s),' $log; tail -3 $log"
-            ),
-            env={"UAS_NIM_API_KEY": os.environ["UAS_NIM_API_KEY"]},
+            command=run_command(instruction, steps),
+            env={key: os.environ[key]},
         )
         usage = USAGE.findall(getattr(result, "stdout", "") or "")
         if usage:

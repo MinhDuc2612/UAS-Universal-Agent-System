@@ -1,3 +1,5 @@
+import uas from '../assets/uas-mark.png';
+
 /** Logos in the app itself, by file name. The page draws them in one colour, like the Store. */
 const LOGOS: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(
@@ -12,7 +14,6 @@ const LOGO_OF: Readonly<Record<string, string>> = {
   hf: 'huggingface',
   supergrok: 'xai',
   'kimi-code': 'kimi',
-  nim: 'nvidia',
   'mistral-plan': 'mistral',
   'glm-plan': 'zai',
   'qwen-plan': 'qwen',
@@ -26,7 +27,7 @@ const LOGO_OF: Readonly<Record<string, string>> = {
 
 /** The logo of a provider, or the first letter of `name`: a provider the user made has no logo. No `name`: nothing. */
 export function ProviderLogo({ id, name }: { id: string; name?: string }) {
-  const logo = LOGOS[LOGO_OF[id] ?? id];
+  const logo = id === 'nim' || id === 'uas' ? uas : LOGOS[LOGO_OF[id] ?? id];
   if (logo === undefined && name === undefined) return null;
   return (
     <span className="provider-logo" aria-hidden="true">

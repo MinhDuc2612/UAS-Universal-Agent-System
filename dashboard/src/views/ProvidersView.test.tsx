@@ -22,6 +22,7 @@ const BASE: SettingsInfo = {
   maxParallel: 3,
   absolute: true,
   checks: true,
+  compare: true,
   escalateModel: null,
   autoAdd: true,
   autoUse: true,

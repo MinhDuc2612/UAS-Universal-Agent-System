@@ -3,8 +3,8 @@ import { StatusPill } from './components/StatusPill';
 import { useConnection } from './hooks/useConnection';
 import { useWork } from './hooks/useWork';
 import { useTheme } from './hooks/useTheme';
-import { approvalOf, sessionRows } from './components/status';
-import { api, NO_ANSWER, signedInWithSso, UNAUTHORIZED, type SignInMethod } from './api/client';
+import { approvalOf, providerLabel, sessionRows } from './components/status';
+import { api, NO_ANSWER, onPhone, signedInWithSso, UNAUTHORIZED, type SignInMethod } from './api/client';
 import { SignIn } from './components/SignIn';
 import type { UasId } from './api/types';
 import { StatusView } from './views/StatusView';
@@ -473,7 +473,7 @@ export function App() {
                 {mode === 'disconnected' ? '◌' : '●'}
               </span>{' '}
               {t(MODE[mode])}
-              {mode === 'hybrid' && ` · ${remote.join(', ')}`}
+              {mode === 'hybrid' && ` · ${[...new Set(remote.map(providerLabel))].join(', ')}`}
             </div>
             <div className="host">{window.location.host}</div>
             <div className="tools">
@@ -520,7 +520,12 @@ export function App() {
           <StatusPill state={state} />
         </header>
 
-        {needsKey && (
+        {needsKey && onPhone && (
+          <div className="banner" role="alert">
+            {t('phone.gone')}
+          </div>
+        )}
+        {needsKey && !onPhone && (
           <form
             className="banner"
             onSubmit={(event) => {
@@ -633,7 +638,20 @@ export function App() {
                 }}
               />
             )}
-            {view === 'workflows' && <WorkflowsView connection={state} onGo={() => setView('marketplace')} />}
+            {view === 'workflows' && (
+              <WorkflowsView
+                connection={state}
+                onGo={() => setView('marketplace')}
+                onChat={
+                  chatting
+                    ? (id) => {
+                        setChatId(id);
+                        setView('chat');
+                      }
+                    : undefined
+                }
+              />
+            )}
             {view === 'memory' && <MemoryView connection={state} />}
             {view === 'monitor' && <MonitorView onGo={() => setView('chat')} />}
             {view === 'permissions' && <PermissionsView />}

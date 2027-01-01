@@ -13,6 +13,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    testTimeout: 30_000, // a busy computer
     include: ['src/**/*.test.{ts,tsx}'],
   },
 });

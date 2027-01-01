@@ -1,14 +1,8 @@
 {
   "name": "uas",
-  "version": "0.5.3",
-  "description": "One agent system for every model: chat, code and run agents with cloud, plan sign-in or local models.",
+  "version": "0.5.6",
+  "description": "UAS — Universal Agent System. Everything ECC can do, UAS can do independently across compatible models, agents and editors — and more.",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/MinhDuc2612/UAS-Universal-Agent-System#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/MinhDuc2612/UAS-Universal-Agent-System.git"
-  },
-  "bugs": "https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -36,6 +30,8 @@
     "dashboard:test": "npm run test -w dashboard",
     "serve": "node dist/src/control/cli/main.js serve",
     "parity": "vitest run tests/parity/",
+    "audit:registry": "node scripts/audit-registry.cjs",
+    "audit:build-order": "node scripts/p0-build-order.cjs",
     "security:secrets": "gitleaks detect --source . --no-banner --exit-code 1 -v",
     "security:deps": "npm audit --audit-level=high",
     "dashboard:e2e": "npm run e2e -w dashboard",

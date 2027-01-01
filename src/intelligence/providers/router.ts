@@ -54,7 +54,21 @@ export interface RouteRule {
 export interface ModelPrice {
   readonly inputPerMTokens: number;
   readonly outputPerMTokens: number;
+  /** For input that the provider had in its prompt cache. Not set: `cachedRate` of the model. */
+  readonly cachedInputPerMTokens?: number | undefined;
 }
+
+/**
+ * What cached input costs, as a part of the input price (providers' price pages, checked 2026-12-28).
+ * An unknown model pays the full price: a spending limit must never count too little.
+ */
+const CACHED_RATES: readonly (readonly [RegExp, number])[] = [
+  [/claude/, 0.1],
+  [/(^|\/)gpt-([5-9]|\d\d)(?!.*-pro)/, 0.1],
+  [/(^|\/)(gpt-4\.1|o3(?!-mini|-pro)|o4-mini)/, 0.25],
+  [/(^|\/)(gpt-4o|o1(?!-pro)|o3-mini)/, 0.5],
+];
+const cachedRate = (model: UasId): number => CACHED_RATES.find(([name]) => name.test(model))?.[1] ?? 1;
 
 /** One completed (or failed) call's cost record. */
 export interface CostEntry {
@@ -91,8 +105,12 @@ class RouteError extends Error implements ProviderError {
 
 function routingFailure(error: unknown): Error {
   if (error instanceof Error) return error;
-  const { code, message, retryable } = toProviderErrorFromUnknown(error);
-  return Object.assign(new Error(`ModelRouter: all providers failed: ${message}`), { code, retryable });
+  const { code, message, retryable, timedOut } = toProviderErrorFromUnknown(error);
+  return Object.assign(new Error(`ModelRouter: all providers failed: ${message}`), {
+    code,
+    retryable,
+    ...(timedOut === true ? { timedOut } : {}),
+  });
 }
 
 /** One retry per request, before any stream output. The caller can recheck its budget. */
@@ -114,7 +132,7 @@ const responseCost = new WeakMap<ChatResponse, number>();
 export const costOf = (response: ChatResponse): number => responseCost.get(response) ?? 0;
 
 /** The deepest cause in one line: `fetch failed` alone says nothing. */
-function reasonOf(error: unknown): string {
+export function reasonOf(error: unknown): string {
   let e = error;
   while (e instanceof Error && e.cause !== undefined) e = e.cause;
   const { message, code } = (e ?? {}) as { message?: unknown; code?: unknown };
@@ -214,6 +232,11 @@ export class ModelRouter {
   /** The adapter a request would be routed to (no fallback applied). */
   resolve(request: ChatRequest): ProviderAdapter {
     return this.route(this.withModel(request)).adapter;
+  }
+
+  /** The providers that may answer for this model: the resolved one, then its fallbacks. */
+  providersFor(model: UasId): readonly UasId[] {
+    return this.candidates({ model, messages: [] }).map((c) => c.adapter.id);
   }
 
   /** Swap `DEFAULT_MODEL` for the configured default; refuse when there is none. */
@@ -321,6 +344,14 @@ export class ModelRouter {
             yielded = true;
             yield event;
           }
+          if (!yielded && lastError === undefined) {
+            // A plugin's provider that cannot stream: it answers in one piece.
+            const response = await adapter.chat(call);
+            this.recordCost(adapter, call.model, response);
+            for (const b of response.content) if (b.type === 'text') yield { type: 'textDelta', text: b.text };
+            yield { type: 'done', response };
+            return;
+          }
         } catch (err) {
           if (yielded || this.atLimit(adapter, err)) throw err;
           lastError = err;
@@ -347,12 +378,14 @@ export class ModelRouter {
   private recordCost(adapter: ProviderAdapter, model: UasId, response: ChatResponse): void {
     const { usage } = response;
     const price = adapter.billing === 'flat' ? undefined : (this.prices.get(model) ?? adapter.price?.(model)); // plans: quota, not money
-    // Prompt cache: a read costs a tenth of the input price, a write 1.25 times (Anthropic's rates).
+    // Prompt cache: a read is cheaper than the input price, a write costs 1.25 times (Anthropic, and OpenAI from GPT-5.6).
     const read = usage.cacheReadTokens ?? 0;
     const write = usage.cacheWriteTokens ?? 0;
-    const input = usage.inputTokens - read - write + read * 0.1 + write * 1.25;
     const listed = price
-      ? (input * price.inputPerMTokens + usage.outputTokens * price.outputPerMTokens) / 1_000_000
+      ? ((usage.inputTokens - read - write + write * 1.25) * price.inputPerMTokens +
+          read * (price.cachedInputPerMTokens ?? price.inputPerMTokens * cachedRate(model)) +
+          usage.outputTokens * price.outputPerMTokens) /
+        1_000_000
       : 0;
     const costUsd = adapter.billing === 'flat' ? 0 : (usage.costUsd ?? listed);
     responseCost.set(response, costUsd);

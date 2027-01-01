@@ -22,13 +22,15 @@ import type {
   UasId,
   UsageStats,
 } from '../intelligence/providers/interface.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { clipToolOutput, type ContextManager } from './context-manager.js';
 import type { SessionStore } from './state.js';
 import type { TaskLifecycle } from './task-lifecycle.js';
 import { failureOf, type Executor } from './tool-executor.js';
 import { costOf } from '../intelligence/providers/router.js';
-import { toProviderErrorFromUnknown } from '../intelligence/providers/http.js';
+import { hiddenOf, toProviderErrorFromUnknown } from '../intelligence/providers/http.js';
 import { debug, short } from '../infrastructure/debug.js';
+import { nativePath } from '../security/programs.js';
 
 /** Minimal inference contract satisfied by `ProviderAdapter` and `ModelRouter`. */
 export interface InferenceEngine {
@@ -43,6 +45,8 @@ export interface AgentLoopOptions {
   readonly executor: Executor;
   /** Context manager (RT-003). */
   readonly context: ContextManager;
+  /** Waits before a failed call is made again, in ms. Default: once, and only when the answer had begun. */
+  readonly retryWaitsMs?: readonly number[] | undefined;
   /** Model id to request. */
   readonly model: UasId;
   /** Hard cap on loop iterations (default 20). Prevents unbounded loops. */
@@ -149,18 +153,21 @@ export function paceOf(usage: UsageStats, first?: number, answer?: number, last?
   return tokens > 0 && ms >= MIN_PACE_MS ? { tokens, ms } : undefined;
 }
 
-/** One model call. With `onText` the answer streams; a provider that cannot stream answers in one piece. */
+/**
+ * One model call. It streams, also when nobody reads along: only then can a slow answer be told from a stuck one.
+ * A provider that cannot stream answers in one piece. `onStart`: the first piece came.
+ */
 export async function infer(
   provider: InferenceEngine,
   request: ChatRequest,
   onText: ((delta: string) => void) | undefined,
-  onThinking?: (delta: string) => void
+  onThinking?: (delta: string) => void,
+  onStart?: () => void
 ): Promise<ChatResponse & { readonly pace?: Pace | undefined }> {
-  if (onText === undefined) return provider.chat(request);
   if (provider.chatStream === undefined) {
     const response = await provider.chat(request);
     const text = extractText(response.content);
-    if (text !== '') onText(text);
+    if (text !== '') onText?.(text);
     return response;
   }
   let first: number | undefined;
@@ -169,10 +176,11 @@ export async function infer(
   for await (const event of provider.chatStream(request)) {
     if (event.type !== 'done') {
       last = performance.now();
+      if (first === undefined && event.type !== 'error') onStart?.();
       first ??= last;
       if (event.type !== 'thinkingDelta') answer ??= last;
     }
-    if (event.type === 'textDelta') onText(event.text);
+    if (event.type === 'textDelta') onText?.(event.text);
     else if (event.type === 'thinkingDelta') onThinking?.(event.text);
     else if (event.type === 'error') throw event.error;
     else if (event.type === 'done')
@@ -191,6 +199,40 @@ function extractText(content: readonly ContentBlock[]): string {
 function extractToolCalls(content: readonly ContentBlock[]): Extract<ContentBlock, { type: 'toolCall' }>[] {
   return content.filter((b): b is Extract<ContentBlock, { type: 'toolCall' }> => b.type === 'toolCall');
 }
+
+/** How often one run may cut its context because the model takes less than we thought. */
+const MAX_SHRINKS = 4;
+/** "maximum context length is…", "prompt is too long", "input token count exceeds the maximum…". Not "too many tokens per minute". */
+const tooLong = ({ code, message }: ProviderError): boolean =>
+  code !== 'rateLimit' &&
+  /(context|prompt|input|request).{0,40}(length|window|limit|size|too long|too large|exceed)|maximum.{0,40}tokens|reduce the length/i.test(
+    message
+  );
+
+/** Answers in a row that end at the length limit before a run stops. */
+const MAX_CUT_OFF = 3;
+const CUT_OFF_NOTE =
+  'Your last answer reached the length limit before you took a step. Think briefly, then take the next step now.';
+const EMPTY_NOTE =
+  'Your last answer was empty. If work is left, take the next step now. If all is done, say what you did in one or two sentences.';
+
+const CUT_CALL =
+  'Not run: your answer reached the length limit, so this call was cut off. Send it again, in smaller parts.';
+const BROKEN_CALL = 'Not run: the arguments of this call are not valid JSON. Send it again.';
+/** `safeParse` gives `{ raw }` for arguments that are not JSON. */
+const brokenInput = (
+  call: { name: string; input: Record<string, unknown> },
+  tools: readonly ToolDefinition[]
+): boolean =>
+  Object.keys(call.input).join() === 'raw' &&
+  typeof call.input['raw'] === 'string' &&
+  tools.find((t) => t.name === call.name)?.parameters.properties?.['raw'] === undefined;
+
+/** Paths as this system writes them, before anyone looks: the rules, Undo and the tool must mean the same file. */
+const nativeInput = (input: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(input).map(([k, v]) => [k, typeof v === 'string' && ['path', 'cwd'].includes(k) ? nativePath(v) : v])
+  );
 
 /**
  * The independent agent loop (RT-001).
@@ -235,6 +277,9 @@ export class AgentLoop {
     let finalText = '';
     const { noTools } = this.options;
     let toolless = noTools !== undefined && toollessModels.has(model);
+    let failures = 0; // calls in a row that failed
+    let shrinks = 0;
+    let cutOff = 0; // answers in a row that ended at the length limit
 
     try {
       for (let i = 1; i <= maxIterations; i++) {
@@ -264,6 +309,7 @@ export class AgentLoop {
         let response: Awaited<ReturnType<typeof infer>>;
         const started = Date.now();
         let partial = '';
+        let began = false;
         try {
           response = await infer(
             provider,
@@ -273,9 +319,30 @@ export class AgentLoop {
                 partial += d;
                 this.options.onText?.(d);
               }),
-            this.options.onThinking
+            this.options.onThinking,
+            () => (began = true)
           );
+          failures = 0;
         } catch (err) {
+          const error = toProviderErrorFromUnknown(err);
+          if (!this.aborted() && partial === '' && shrinks < MAX_SHRINKS && tooLong(error) && context.shrink()) {
+            debug('provider', `${model}: the request was too long, asking again with less`);
+            shrinks += 1;
+            i -= 1;
+            continue;
+          }
+          // The router asks again only before the first piece. Nothing was shown yet: ask again here.
+          // Not after a time limit without any piece: each try would take 10 minutes more.
+          const busy = began || error.code === 'rateLimit' || error.code === 'server';
+          const waits = !busy ? [] : (this.options.retryWaitsMs ?? (began ? [250] : []));
+          const unseen = this.options.onText === undefined || partial === '';
+          if (!this.aborted() && unseen && error.retryable && failures < waits.length) {
+            debug('provider', `${model}: ${short(error.message)}, asking again`);
+            await sleep(waits[failures], undefined, { signal: this.options.signal }).catch(() => undefined);
+            failures += 1;
+            i -= 1;
+            continue;
+          }
           const refused = noTools !== undefined && tools.length > 0 && !toolless && partial === '';
           if (refused && !this.aborted() && refusesTools(toProviderErrorFromUnknown(err).message)) {
             toolless = true;
@@ -326,17 +393,68 @@ export class AgentLoop {
         inputTokens += response.usage.inputTokens;
         outputTokens += response.usage.outputTokens;
 
+        // An empty answer is not "done", and neither is one that ends at the length limit. A thinking model can use it all to think
+        // and say nothing. In a chat the user reads a long text as it comes, and can say "go on".
+        const said = extractText(response.content).trim();
+        if (
+          response.content.every((b) => b.type === 'text') &&
+          (said === '' || (response.stopReason === 'maxTokens' && this.options.onText === undefined))
+        ) {
+          this.options.onIteration?.({
+            iteration: i,
+            toolCalls: [],
+            usage: response.usage,
+            text: said,
+            costUsd: costOf(response),
+            pace: response.pace,
+          });
+          const refused = response.stopReason === 'refusal';
+          cutOff += 1;
+          if (cutOff < MAX_CUT_OFF && !refused) {
+            // Only for the model: the user did not write this, so it stays out of the session.
+            if (said !== '')
+              context.append({ role: 'assistant', content: [{ type: 'text', text: clipToolOutput(said) }] });
+            context.append({
+              role: 'user',
+              content: [{ type: 'text', text: response.stopReason === 'maxTokens' ? CUT_OFF_NOTE : EMPTY_NOTE }],
+            });
+            continue;
+          }
+          return this.finish({
+            ok: false,
+            finalText,
+            iterations,
+            usage: { inputTokens, outputTokens },
+            stopReason: 'error',
+            error: refused
+              ? 'The model refused to answer'
+              : `The model ${response.stopReason === 'maxTokens' ? 'reached its length limit' : 'gave an empty answer'} ${MAX_CUT_OFF} times in a row`,
+            sessionId,
+            taskId,
+          });
+        }
+        cutOff = 0;
+
         const { onPicture } = this.options;
         const pictures = onPicture ? response.content.flatMap((b) => (b.type === 'image' ? [b] : [])) : [];
         for (const picture of pictures) onPicture!(picture);
         const content = response.content.filter((b) => pictures.length === 0 || b.type !== 'image');
         if (content.length === 0 && pictures.length > 0) content.push({ type: 'text', text: PICTURE_NOTE });
-        const assistantMessage: ChatMessage = { role: 'assistant', content };
+        // Its thinking is saved too: some models want it back, also after a restart.
+        const hidden = hiddenOf(response.content);
+        const assistantMessage: ChatMessage = {
+          role: 'assistant',
+          content,
+          ...(hidden !== undefined ? { hidden } : {}),
+        };
         context.append(assistantMessage);
         if (sessionId !== undefined) this.options.session?.appendMessage(sessionId, assistantMessage);
         finalText = extractText(response.content);
 
-        const toolCalls = extractToolCalls(response.content);
+        const toolCalls = extractToolCalls(response.content).map((call) => ({
+          ...call,
+          input: nativeInput(call.input),
+        }));
         this.options.onIteration?.({
           iteration: i,
           toolCalls: toolCalls.map((t) => t.name),
@@ -346,8 +464,8 @@ export class AgentLoop {
           pace: response.pace,
         });
 
-        // No tool calls → the model is done.
-        if (toolCalls.length === 0 || response.stopReason === 'end') {
+        // No tool calls → the model is done. Its stop reason says nothing: many servers send "stop" with a tool call.
+        if (toolCalls.length === 0) {
           const result = this.finish({
             ok: true,
             finalText,
@@ -362,21 +480,25 @@ export class AgentLoop {
 
         // Execute each tool call and append the results.
         const resultBlocks: ContentBlock[] = [];
-        for (const call of toolCalls) {
+        for (const [n, call] of toolCalls.entries()) {
+          const cut = response.stopReason === 'maxTokens' && n === toolCalls.length - 1;
+          const broken = cut ? CUT_CALL : brokenInput(call, tools) ? BROKEN_CALL : undefined;
           const result = this.aborted()
             ? { ok: false, output: '', error: 'Cancelled' }
-            : await untilAborted(
-                executor.execute(call.name, call.input, this.options.signal),
-                this.options.signal
-              ).catch(
-                // A tool that throws must not end the run with its call unanswered: the session
-                // could never resume (providers refuse a tool call with no result after it).
-                (err: unknown) => ({
-                  ok: false,
-                  output: '',
-                  error: `Tool failed: ${err instanceof Error ? err.message : String(err)}`,
-                })
-              );
+            : broken !== undefined
+              ? { ok: false, output: '', error: broken }
+              : await untilAborted(
+                  executor.execute(call.name, call.input, this.options.signal),
+                  this.options.signal
+                ).catch(
+                  // A tool that throws must not end the run with its call unanswered: the session
+                  // could never resume (providers refuse a tool call with no result after it).
+                  (err: unknown) => ({
+                    ok: false,
+                    output: '',
+                    error: `Tool failed: ${err instanceof Error ? err.message : String(err)}`,
+                  })
+                );
           resultBlocks.push({
             type: 'toolResult',
             toolCallId: call.id,

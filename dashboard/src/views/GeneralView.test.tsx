@@ -25,6 +25,7 @@ describe('GeneralView', () => {
             modes: ['ask', 'auto'],
             absolute: true,
             checks: true,
+            compare: true,
             escalateModel: null,
             autoAdd: true,
             autoUse: true,
@@ -110,6 +111,8 @@ describe('GeneralView', () => {
     await waitFor(() => expect(bodies).toContainEqual({ escalateModel: 'model-b' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Check the work/ }));
     await waitFor(() => expect(bodies).toContainEqual({ checks: false }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Compare the work with your request/ }));
+    await waitFor(() => expect(bodies).toContainEqual({ compare: false }));
     expect(screen.queryByRole('combobox', { name: /checks fail twice/ })).toBeNull();
   });
 

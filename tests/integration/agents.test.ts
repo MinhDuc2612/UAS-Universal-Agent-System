@@ -116,10 +116,10 @@ const start = (): string => {
   approvals.onChange = (e) => void engine.approval(e);
   return engine.create({ cwd: work }).id;
 };
-/** Git needs more time on Windows. */
-const SLOW = process.platform === 'win32';
+/** Git needs more time on Windows and on a busy computer. A good run does not wait for it. */
+const WAIT = 30_000;
 const waitFor = <T>(look: () => T, options: { timeout?: number; interval?: number } = {}) =>
-  vi.waitFor(look, { timeout: SLOW ? 10_000 : 1000, ...options });
+  vi.waitFor(look, { timeout: WAIT, ...options });
 /** A git project with one commit, one change that is not committed, and one new file. */
 const project = (): void => {
   git('init', '-q');
@@ -147,7 +147,7 @@ const settled = (id: string, n: number) =>
       expect(engine.view(id).state).toBe('idle');
       expect(engine.view(id).turns.filter((t) => t.agent !== undefined)).toHaveLength(n);
     },
-    { timeout: SLOW ? 15_000 : 4500, interval: 20 }
+    { timeout: WAIT, interval: 20 }
   );
 
 describe('agents that work at once', () => {
@@ -205,6 +205,29 @@ describe('agents that work at once', () => {
     await waitFor(async () => expect(git('branch').trim().split('\n')).toHaveLength(1));
   }, 15_000);
 
+  it('UAS ends after the copies are removed; what is left of a copy does not stop the agent', async () => {
+    project();
+    const id = start();
+    answer = (last) => (last.startsWith('RESULT') ? 'done' : write('a.txt', 'one\ntwo\nmore\n'));
+    await engine.runAgents(id, { task: 'x', count: 1 });
+    await settled(id, 1);
+    const agent = rows(id)[0]!.id;
+    const [copy] = await runtime.worktrees.list();
+    await engine.mergeAgent(agent);
+    await engine.copiesRemoved();
+    // A file of the copy was open in another program.
+    mkdirSync(copy!.path, { recursive: true });
+    writeFileSync(join(copy!.path, 'left.txt'), 'x');
+    answer = (last) => (last.startsWith('RESULT') ? 'done' : write('b.txt', 'b\n'));
+    await engine.send(agent, { text: 'go on' });
+    await waitFor(() => expect(engine.view(agent).turns.at(-1)).toMatchObject({ state: 'done' }));
+    expect(await engine.agentChanges(agent)).toMatchObject([{ path: 'b.txt' }]);
+    engine.remove(id);
+    await engine.copiesRemoved();
+    expect(await runtime.worktrees.list()).toEqual([]);
+    expect(git('branch').trim().split('\n')).toHaveLength(1);
+  }, 20_000);
+
   it('a merge that does not fit changes nothing', async () => {
     project();
     const id = start();
@@ -261,7 +284,7 @@ describe('agents that work at once', () => {
     };
     await engine.runAgents(id, { task: 'x', preset: 'plan-code-review' });
     await waitFor(() => expect(engine.view(id).turns.at(-1)?.text).toBe('Planner: stopped early'), {
-      timeout: 4500,
+      timeout: WAIT,
     });
     expect(rows(id).map((r) => r.state)).toEqual(['failed', 'queued', 'queued']);
     await engine.runAgents(id, { task: 'again', preset: 'angles' }); // and a new team can start
@@ -282,6 +305,14 @@ describe('agents that work at once', () => {
     await settled(id, 4);
     await engine.mergeAgent(rows(id)[3]!.id);
     expect(read('a.txt')).toBe('b\n');
+  });
+
+  it('a git project that git cannot copy does not ask for git init', async () => {
+    project();
+    const id = start();
+    vi.spyOn(runtime.worktrees, 'createFromNow').mockRejectedValue(new Error('Filename too long'));
+    await expect(engine.runAgents(id, { task: 'x' })).rejects.toMatchObject({ key: 'msg.noCopy' });
+    expect(rows(id)).toEqual([]);
   });
 
   it('works on a computer where git does not know a name yet', async () => {

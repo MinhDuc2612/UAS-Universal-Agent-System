@@ -25,7 +25,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -46,6 +45,7 @@ import { InheritedContent, type InheritedContentOptions } from './inherited.js';
 import { CapabilityRegistry } from './registry.js';
 import { SIGNATURE_FILE, verifySource, type SourceTrust } from './signing.js';
 import { compileWorkflow } from './workflow-runner.js';
+import { dropSync, renameSync } from '../infrastructure/files.js';
 
 /** Sources with their own format. Every other id uses the ECC layout (agents/, skills/, …). */
 const ADAPTERS: ReadonlyMap<string, (sourceVersion: string) => CapabilityAdapter> = new Map<
@@ -280,7 +280,7 @@ export class CapabilityStore {
       this.audit('capability.quarantine', id, 'denied', { version: entry.version, hash: entry.hash, reason });
       return { state: 'quarantined', id, version: entry.version, signed, reason };
     } finally {
-      rmSync(staging, { recursive: true, force: true });
+      dropSync(staging);
       this.prune(id);
     }
   }
@@ -331,7 +331,7 @@ export class CapabilityStore {
     const state = this.read();
     if (!state.sources.delete(id)) return false;
     this.write(state);
-    rmSync(join(this.root, id), { recursive: true, force: true });
+    dropSync(join(this.root, id));
     this.audit('capability.remove', id, 'ok', {});
     return true;
   }
@@ -491,12 +491,12 @@ export class CapabilityStore {
     const source = this.read().sources.get(id);
     const base = join(this.root, id);
     if (source === undefined) {
-      rmSync(base, { recursive: true, force: true });
+      dropSync(base);
       return;
     }
     const keep = new Set([source.current?.dir, source.previous?.dir, source.quarantined?.dir]);
     for (const name of readdirSync(base)) {
-      if (!keep.has(name)) rmSync(join(base, name), { recursive: true, force: true });
+      if (!keep.has(name)) dropSync(join(base, name));
     }
   }
 

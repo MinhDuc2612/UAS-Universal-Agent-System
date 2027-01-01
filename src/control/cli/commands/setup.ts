@@ -7,6 +7,7 @@ import { explain, message, say } from '../../messages/index.js';
 import { steps, type SetupOptions } from '../../setup-contract.js';
 import type { SubscriptionStatus } from '../../../interop/api/subscriptions.js';
 import { nextSteps } from '../help.js';
+import { UAS_PROVIDER } from '../../../intelligence/providers/presets.js';
 import { flagBool, flagString, type Command } from '../index.js';
 
 export const setupCommand: Command = {
@@ -60,7 +61,7 @@ export const setupCommand: Command = {
           } else {
             const skip = message('setup.skip');
             // UAS comes first, then what works now.
-            const rank = (p: (typeof providers)[number]) => Number(p.ready);
+            const rank = (p: (typeof providers)[number]) => (p.id === UAS_PROVIDER.id ? 2 : Number(p.ready));
             const rows = [...providers].sort((a, b) => rank(b) - rank(a));
             const names = rows.map((p) => (p.ready ? `${p.name} · ${message('notch.ready')}` : p.name));
             const picked = await question(at + message('setup.provider'), [...names, skip]);

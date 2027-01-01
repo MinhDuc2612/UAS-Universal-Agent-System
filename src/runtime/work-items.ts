@@ -36,7 +36,12 @@ const DONE = new Set(['done', 'closed', 'cancelled']);
 export const isOpen = (item: WorkItem): boolean => !DONE.has(item.status);
 
 const defaultGh: GhRunner = (args) =>
-  execFileSync('gh', [...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
+  execFileSync('gh', [...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 60_000,
+    windowsHide: true,
+  });
 
 export class WorkItems {
   constructor(

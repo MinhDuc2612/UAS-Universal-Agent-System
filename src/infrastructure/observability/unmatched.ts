@@ -3,8 +3,9 @@
  * the most common ones get a real message next. Only the kind of an error is
  * kept: never its text, a path or a secret.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { renameSync } from '../files.js';
 
 export interface UnmatchedError {
   readonly errorClass: string;

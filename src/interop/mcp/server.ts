@@ -228,6 +228,7 @@ export class JsonRpcClient {
   private readonly handlers: JsonRpcHandlers;
   private readonly pending = new Map<UasId | number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private nextId = 1;
+  private closed = false;
 
   constructor(transport: McpTransport, handlers: JsonRpcHandlers = {}) {
     this.transport = transport;
@@ -262,28 +263,56 @@ export class JsonRpcClient {
         error: { code, message: err instanceof Error ? err.message : String(err) },
       };
     }
-    await this.transport.send(response);
+    this.post(response);
   }
 
-  /** Send a request and await its response. */
-  request<T = unknown>(method: string, params?: unknown): Promise<T> {
+  /** Nobody waits for this message: a lost connection must not crash UAS. */
+  private post(message: JsonRpcMessage): void {
+    void Promise.resolve(this.transport.send(message)).catch(() => undefined);
+  }
+
+  /** Send a request and await its response. `signal` ends the wait and tells the peer to stop. */
+  request<T = unknown>(method: string, params?: unknown, signal?: AbortSignal): Promise<T> {
+    if (this.closed) return Promise.reject(new Error('JSON-RPC connection closed'));
     const id = this.nextId++;
     const message: JsonRpcRequest = { jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) };
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      const stop = (): void => {
+        if (!this.pending.has(id)) return;
+        settle();
+        this.notify('notifications/cancelled', { requestId: id });
+        reject(signal?.reason instanceof Error ? signal.reason : new Error('Stopped'));
+      };
+      const settle = (): void => {
+        this.pending.delete(id);
+        signal?.removeEventListener('abort', stop);
+      };
+      this.pending.set(id, {
+        resolve: (value) => {
+          settle();
+          resolve(value as T);
+        },
+        reject: (error) => {
+          settle();
+          reject(error);
+        },
+      });
       const sent = this.transport.send(message);
-      if (sent instanceof Promise) sent.catch(reject);
+      if (sent instanceof Promise) sent.catch((err: Error) => this.pending.get(id)?.reject(err));
+      if (signal?.aborted === true) stop();
+      else signal?.addEventListener('abort', stop, { once: true });
     });
   }
 
   /** Send a notification (no response expected). */
   notify(method: string, params?: unknown): void {
-    void this.transport.send({ jsonrpc: '2.0', method, ...(params !== undefined ? { params } : {}) });
+    this.post({ jsonrpc: '2.0', method, ...(params !== undefined ? { params } : {}) });
   }
 
   /** Close the transport and fail every in-flight request (no hung awaits). */
   close(): void {
-    for (const entry of this.pending.values()) entry.reject(new Error('JSON-RPC connection closed'));
+    this.closed = true;
+    for (const entry of [...this.pending.values()]) entry.reject(new Error('JSON-RPC connection closed'));
     this.pending.clear();
     this.transport.close();
   }

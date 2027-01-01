@@ -4,6 +4,7 @@ import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { ContentBlock } from '../../intelligence/providers/interface.js';
 import { secretFile } from '../../security/approval-mode.js';
 import { ChatError } from './error.js';
+import { encodingOf, textOf } from '../../infrastructure/text-file.js';
 import { slashes } from '../../security/programs.js';
 
 const FILE_MAX = 256_000;
@@ -42,9 +43,9 @@ const tryRead = <T>(read: () => T): T | undefined => {
     return undefined;
   }
 };
-const textOf = (path: string): string | undefined => {
+const textIn = (path: string): string | undefined => {
   const data = readFileSync(path);
-  return data.subarray(0, 8000).includes(0) ? undefined : data.toString('utf8');
+  return encodingOf(data) === 'utf8' && data.subarray(0, 8000).includes(0) ? undefined : textOf(data);
 };
 function filesIn(dir: string): string[] {
   const out: string[] = [];
@@ -97,7 +98,7 @@ export function attach(
       let taken = 0;
       for (const f of all) {
         if (taken >= FOLDER_FILES || statSync(f).size > FILE_MAX) continue;
-        const body = tryRead(() => textOf(f));
+        const body = tryRead(() => textIn(f));
         if (body === undefined) continue;
         add(slashes(relative(root, f)), body);
         taken++;
@@ -111,7 +112,7 @@ export function attach(
       continue;
     }
     if (stat.size > FILE_MAX) throw new ChatError('file', 'msg.fileBig', { name: p, limit: '256 KB' });
-    const body = textOf(real);
+    const body = textIn(real);
     if (body === undefined) throw new ChatError('file', 'msg.notText', { name: p });
     add(name, body);
   }

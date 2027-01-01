@@ -21,10 +21,12 @@ import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { Store, StoreError } from '../../ecosystem/store/index.js';
 import { logoKind } from '../../ecosystem/store/logos.js';
+import { parseSource } from '../../ecosystem/store/source.js';
 import { resolveHomeDir, type UasRuntime } from '../../runtime/factory.js';
 import { loadMasterKey, SecretStore } from '../../security/secrets.js';
 import { KeychainTokenStore } from '../../security/token-store.js';
 import type { Reply } from './admin.js';
+import { powershell } from '../../security/token-store.js';
 
 export function createStore(runtime: UasRuntime, configDir: string, reload: () => Promise<void>): Store {
   const home = resolveHomeDir(runtime.config);
@@ -108,7 +110,7 @@ export async function storeRoute(
       if (typeof b['input'] !== 'string' || b['dryRun'] !== true)
         return { status: 400, body: { error: 'Send input with dryRun, then the token.' } };
       // A folder on the server's disk is the owner's to read, not a company user's.
-      if (!owner && /^(?:[^@]*@)?(?:[./~]|[A-Za-z]:[/\\])/.test(b['input'].trim()))
+      if (!owner && parseSource(b['input'], cwd).type === 'folder')
         return { status: 403, body: { error: 'Only the server owner can add a folder.' } };
       return { status: 200, body: { plan: await store.plan(b['input'], cwd) } };
     }
@@ -150,18 +152,22 @@ function pickFolder(): Promise<string | undefined> {
         ]
       : process.platform === 'win32'
         ? [
-            'powershell',
+            powershell(),
             [
               '-NoProfile',
               '-STA',
               '-Command',
-              'Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog() -eq "OK") { $d.SelectedPath }',
+              // UTF-8: else Vietnamese letters in the path get lost. The empty window on top brings the dialog to the front.
+              '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; $d = New-Object System.Windows.Forms.FolderBrowserDialog; if ($d.ShowDialog($top) -eq "OK") { $d.SelectedPath }',
             ],
           ]
         : ['zenity', ['--file-selection', '--directory']];
   return new Promise((done) => {
     execFile(file, args, { timeout: 120_000, windowsHide: true }, (err, stdout) => {
-      const path = stdout.trim().replace(/(.)\/$/, '$1');
+      const path = stdout
+        .replace(/^\uFEFF/, '')
+        .trim()
+        .replace(/(.)\/$/, '$1');
       done(err !== null || path === '' ? undefined : path);
     });
   });

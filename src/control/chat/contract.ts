@@ -340,7 +340,7 @@ export interface ScheduleRow extends Schedule {
 
 /** How UAS itself can be updated, and how that goes. */
 export interface UpdateState {
-  /** A git folder, the Mac app, or something else (no button). */
+  /** A git folder, the installed app, or something else (no button). */
   readonly kind: 'git' | 'app' | 'none';
   readonly version: string;
   /** Another number: another UAS answers. */
@@ -352,7 +352,7 @@ export interface UpdateState {
     readonly changes: number;
     readonly notes?: readonly string[];
     readonly commit?: string;
-    /** The new installer of the Mac app. */
+    /** The new installer, when the person must open it. */
     readonly url?: string;
     /** Why the button must leave this folder alone. */
     readonly blocked?: 'update.branch' | 'update.changed';

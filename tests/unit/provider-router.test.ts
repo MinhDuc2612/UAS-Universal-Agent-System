@@ -1,3 +1,4 @@
+import { explain } from '../../src/control/messages/index.js';
 import { describe, expect, it, vi } from 'vitest';
 import { OpenAIAdapter } from '../../src/intelligence/providers/openai.js';
 import { infer } from '../../src/runtime/agent-loop.js';
@@ -294,11 +295,30 @@ describe('ModelRouter (IN-007)', () => {
     expect(router.costs).toHaveLength(1);
   });
 
-  it('retries a native request timeout once and retains its error code', async () => {
-    const fetch = vi.fn().mockRejectedValue(new DOMException('Request timed out', 'TimeoutError'));
-    const router = new ModelRouter().register(new OpenAIAdapter({ fetch }));
-    await expect(infer(router, req(), vi.fn())).rejects.toMatchObject({ code: 'network', retryable: true });
-    expect(fetch).toHaveBeenCalledTimes(2);
+  it.each([
+    ['our own time limit', new DOMException('Request timed out', 'TimeoutError'), 1],
+    [
+      'a server that sent nothing',
+      new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) }),
+      1,
+    ],
+    // Never connected: the question was not sent, so nothing is paid twice.
+    [
+      'no connection in time',
+      new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) }),
+      2,
+    ],
+  ])('after %s it sends the question the right number of times', async (_name, error, calls) => {
+    for (const stream of [true, false]) {
+      const fetch = vi.fn().mockRejectedValue(error);
+      const router = new ModelRouter().register(new OpenAIAdapter({ apiKey: 'fixture', fetch }));
+      const failed = stream ? infer(router, req(), vi.fn()) : router.chat(req());
+      const seen: unknown = await failed.catch((e: unknown) => e);
+      expect(seen).toMatchObject({ code: 'network', retryable: calls === 2 });
+      expect(fetch).toHaveBeenCalledTimes(calls);
+      // The user reads the same words as before.
+      expect(explain(seen, 'chat', 'en').id).toBe('providerBusy');
+    }
   });
 
   it('honors cancellation after an unavailable response', async () => {

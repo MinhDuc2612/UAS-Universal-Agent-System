@@ -41,6 +41,8 @@ export interface ModelInfo {
   readonly maxOutputTokens?: number;
   /** The provider that serves the model (set by `ModelRouter.listModels`). */
   readonly provider?: UasId;
+  /** It runs in a cloud, although its provider is on this computer (Ollama cloud models). */
+  readonly remote?: boolean;
   /** Reasoning effort levels the model takes, fastest first, when the provider lists them. */
   readonly efforts?: readonly string[];
   /** The level the provider uses when none is sent. */
@@ -64,6 +66,11 @@ export type ContentBlock =
 export interface ChatMessage {
   readonly role: Role;
   readonly content: readonly ContentBlock[];
+  /**
+   * What the provider wants back with this assistant turn, but no screen shows: thinking, signatures. It is saved
+   * with the chat. `kind` is the API it belongs to; only the same API and model get it back.
+   */
+  readonly hidden?: { readonly kind: string; readonly model: UasId; readonly data: unknown };
 }
 
 /** JSON Schema (subset) describing a tool parameter object. */
@@ -109,7 +116,7 @@ export interface UsageStats {
   readonly outputTokens: number;
   /** Part of `outputTokens` that the model thought, when the provider says it. */
   readonly reasoningTokens?: number;
-  /** Part of `inputTokens` read from the provider's prompt cache (billed at a tenth). */
+  /** Part of `inputTokens` read from the provider's prompt cache (cheaper). */
   readonly cacheReadTokens?: number;
   /** Part of `inputTokens` written to the cache (billed at 1.25 times). */
   readonly cacheWriteTokens?: number;
@@ -143,6 +150,10 @@ export interface ProviderError {
     'auth' | 'rateLimit' | 'invalidRequest' | 'modelNotFound' | 'noProvider' | 'server' | 'network' | 'unknown';
   readonly message: string;
   readonly retryable: boolean;
+  /** The connection broke in the middle: not a busy provider. */
+  readonly brokeOff?: true;
+  /** The question was sent, but no answer came in time. The provider can still bill it: do not ask again by yourself. */
+  readonly timedOut?: true;
   /** Set only when a plan's own usage limit is reached: where the user sees their usage. */
   readonly usageUrl?: string;
   readonly raw?: unknown;
@@ -165,7 +176,13 @@ export interface ProviderAdapter {
    */
   readonly billing?: 'metered' | 'flat';
   /** Price per 1M tokens for a model, when the provider publishes it (OpenRouter). Config `prices` win. */
-  price?(model: UasId): { readonly inputPerMTokens: number; readonly outputPerMTokens: number } | undefined;
+  price?(model: UasId):
+    | {
+        readonly inputPerMTokens: number;
+        readonly outputPerMTokens: number;
+        readonly cachedInputPerMTokens?: number | undefined;
+      }
+    | undefined;
   /**
    * List models exposed by this provider. May hit the network for
    * discovery; local-first adapters (Ollama) must also work offline.

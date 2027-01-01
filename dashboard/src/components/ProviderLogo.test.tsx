@@ -11,7 +11,7 @@ const tile = (id: string): HTMLElement =>
 
 it('has a logo for every provider that UAS knows', () => {
   const others = ['anthropic', 'openai', 'gemini', 'claude', 'chatgpt', 'gemini-plan', 'copilot', 'supergrok'];
-  const plans = ['mistral-plan', 'glm-plan', 'qwen-plan', 'ollama', 'nim', 'lmstudio'];
+  const plans = ['mistral-plan', 'glm-plan', 'qwen-plan', 'ollama', 'nim', 'uas', 'lmstudio'];
   const clouds = ['bedrock', 'azure', 'vertex', 'vertex-claude'];
   const planned = ['foundry-claude', 'aws-claude', 'google-claude', 'bedrock-openai'];
   for (const id of [...KEY_PRESETS.map((p) => p.id), ...others, ...plans, ...clouds, ...planned])

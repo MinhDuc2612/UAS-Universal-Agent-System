@@ -204,7 +204,7 @@ describe('SG-013 file classification', () => {
     const unregister = registerClassifier(c);
     const sent: string[] = [];
     const inner = async (url: string): Promise<Response> => {
-      sent.push(url);
+      if (!url.endsWith('/api/tags')) sent.push(url); // UAS also asks the local Ollama for its list: does a cloud run this model?
       return new Response('{}');
     };
     const fetch = guardedFetch(

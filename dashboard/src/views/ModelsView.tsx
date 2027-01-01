@@ -12,7 +12,7 @@ import type {
 } from '../api/types';
 import { lockedProps } from '../components/gate';
 import { ProviderLogo } from '../components/ProviderLogo';
-import { modelProvider } from '../components/status';
+import { modelProvider, providerLabel } from '../components/status';
 import { Tip } from '../components/Tip';
 import type { ConnectionState } from '../hooks/useConnection';
 import { errText } from '../hooks/usePoll';
@@ -129,7 +129,7 @@ export function ModelsView({ connection, onGo, onDone }: Props) {
     setAdding(false);
     setReload((n) => n + 1);
     loadRouting();
-    onDone(t('addModel.added', { count: result.models.length, provider: result.providerId }));
+    onDone(t('addModel.added', { count: result.models.length, provider: providerLabel(result.providerId) }));
   }
 
   if (error !== null) return <p className="line error">{t('modelsView.failed', { error })}</p>;
@@ -253,10 +253,10 @@ export function ModelsView({ connection, onGo, onDone }: Props) {
         {providers.map((p) => {
           const mine = models.filter((m) => providerOf(m) === p.id);
           return (
-            <section key={p.id} className="sec" aria-label={p.name ?? p.id}>
+            <section key={p.id} className="sec" aria-label={p.name ?? providerLabel(p.id)}>
               <div className="sec-head prov-head">
-                <ProviderLogo id={p.id} name={p.name ?? p.id} />
-                <b className="prov-name">{p.name ?? p.id}</b>
+                <ProviderLogo id={p.id} name={p.name ?? providerLabel(p.id)} />
+                <b className="prov-name">{p.name ?? providerLabel(p.id)}</b>
                 <span className="dim small">{p.remote ? t('modelsView.remote') : t('modelsView.thisMachine')}</span>
                 {!p.remote && <Tip term="local" />}
                 {p.endpoint !== undefined && (
@@ -286,7 +286,7 @@ export function ModelsView({ connection, onGo, onDone }: Props) {
                     )}
                   </p>
                 )}
-                {mine.map((m) => row(m, p.remote, p.curated === true ? p.id : undefined))}
+                {mine.map((m) => row(m, m.remote ?? p.remote, p.curated === true ? p.id : undefined))}
               </div>
             </section>
           );

@@ -4,7 +4,7 @@
  * Pinned to ACP **protocolVersion 1** (the stable v1 wire schema,
  * https://agentclientprotocol.com/protocol/v1/schema). v2 is still in Preview
  * (since 2026-11-20) and is not implemented. Pin resolved U-6 on 2026-12-05
- * Field names are verbatim from the v1 schema
+ * (`docs/audit-report.md` §5). Field names are verbatim from the v1 schema
  * (camelCase fields, snake_case enum values).
  *
  * Transport: JSON-RPC 2.0, newline-delimited over stdio (the agent is a

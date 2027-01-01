@@ -33,10 +33,13 @@ coverage/
 # Logs
 *.log
 
-# Local state of AI tools
+# Private: local tool state + planning notes (kept on the dev machine, not open-sourced)
 .remember/
 .claude/
 .uas/
+UASplan.md
+memory.md
+UAS Dashboard v3.html
 
 # Playwright output
 dashboard/test-results/
@@ -45,3 +48,6 @@ dashboard/playwright-report/
 # Desktop app (Tauri)
 desktop/target/
 desktop/gen/
+
+# Scratch files of the design tool
+.impeccable/

@@ -16,7 +16,7 @@ On a Mac: `npm ci`, then `sh desktop/bundle.sh`. It makes `desktop/target/UAS-ma
 
 On 64-bit Windows, in Git Bash: `npm ci --ignore-scripts`, then `sh desktop/bundle.sh`. It makes `desktop/target/UAS-windows-x64.exe`. It installs for one user, in `%LOCALAPPDATA%\UAS`, and needs no administrator. `.github/workflows/windows.yml` builds it, installs it, opens it and removes it again (`windows/try.ps1`).
 
-This app has UAS and Node.js inside. It brings no model and no key. A person who gets it needs no Node.js, no git and no terminal. `UAS_BIN` still wins, when it is set.
+This app has UAS and Node.js inside. It also brings the UAS models, the first settings (`desktop/first/`) and the keys that you give to `bundle.sh`. Anybody who has the file can read these keys, so give it only to people you trust. A person who gets it needs no Node.js, no git and no terminal. `UAS_BIN` still wins, when it is set.
 
 The Windows app also has Git with its Bash inside, because UAS runs commands in Bash. The Mac app has no `git`: macOS offers to install it at the first use. Neither has Playwright, so the `browser` tool is off.
 

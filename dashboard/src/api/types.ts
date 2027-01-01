@@ -23,6 +23,8 @@ export interface ModelInfo {
   maxOutputTokens?: number;
   /** The provider that serves it (absent when the runtime has a single provider, not a router). */
   provider?: UasId;
+  /** It runs in a cloud, although its provider is on this computer. */
+  remote?: boolean;
   /** Reasoning effort levels, fastest first, when the provider lists them. */
   efforts?: readonly string[];
   /** The level the provider uses when none is chosen. */
@@ -166,10 +168,14 @@ export interface SettingsInfo {
   autoOn: boolean;
   /** Run the project's checks after a turn changes files, and fix what fails. */
   checks: boolean;
+  /** One more model call after a turn changes files: is a part of the request missing? */
+  compare: boolean;
   /** The model for a fix after the checks failed twice; null: the same model, with more effort. */
   escalateModel: string | null;
   /** The fox in the chat. An older service does not send it. */
   fox?: boolean;
+  /** The door for the owner's phone. `relay` works everywhere, `link` only over Tailscale. Not there: this page is on the phone. */
+  phone?: { on: boolean; relay: string | null; link: string | null };
   /** Pictures in the chat. `folder`: the ComfyUI that UAS uses or found. An older service does not send it. */
   pictures?: {
     on: boolean;
@@ -403,6 +409,14 @@ export interface WorkflowSpec {
   model?: string;
   /** Pick the best model for each step, inside the user's spending limits. */
   autoModel?: boolean;
+}
+
+/** A workflow that runs in a chat: the user types `/command`. */
+export interface ChatWorkflow {
+  command: string;
+  name: string;
+  stages: WorkflowStageInput[];
+  agent?: string;
 }
 
 export type WorkflowStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'rejected' | 'stopped';

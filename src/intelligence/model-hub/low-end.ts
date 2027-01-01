@@ -5,7 +5,8 @@
  *   - picks the largest local model that fits a memory budget (never below
  *     4-bit quantization: lower bits lose too much quality),
  *   - runs one agent call at a time (workflow concurrency 1),
- *   - caps the context window (the KV cache grows with context).
+ *   - caps the context window of local models (the KV cache grows with context)
+ *     — `lowEndContextCap` in the runtime factory leaves cloud models alone.
  *
  * Detection uses LMH-005 `HardwareInfo`. Config `lowEnd`: `auto` (detect),
  * `on` (force), `off` (never).
@@ -23,7 +24,7 @@ export interface LowEndProfile {
   readonly maxModelBytes: number;
   /** Parallel agent calls (workflows). */
   readonly concurrency: number;
-  /** Context window cap in tokens. Only set in low-end mode. */
+  /** Context window cap in tokens for local models. Only set in low-end mode. */
   readonly maxContextTokens?: number;
 }
 

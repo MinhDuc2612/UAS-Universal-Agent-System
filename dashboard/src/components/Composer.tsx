@@ -16,6 +16,7 @@ import { Context } from './ai-elements/context';
 import { Button } from './ui/button';
 import type { ModelInfo, CostInfo } from '../api/types';
 import { ProviderLogo } from './ProviderLogo';
+import { providerLabel } from './status';
 import { MODES, modeText } from '../../../src/control/modes';
 import type { ChatSummary } from '../../../src/control/chat/contract';
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
@@ -84,7 +85,7 @@ export function Composer({
   const groups = new Map<string, Set<string>>();
   const logoOf = new Map<string, string>();
   for (const { provider, id } of models) {
-    const label = provider || t('nav.models');
+    const label = provider ? providerLabel(provider) : t('nav.models');
     if (!groups.has(label)) groups.set(label, new Set());
     groups.get(label)!.add(id);
     if (provider) logoOf.set(label, provider);

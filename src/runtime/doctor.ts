@@ -158,7 +158,9 @@ async function computerChecks(home: string): Promise<DoctorCheck[]> {
         : problem('disk', 'msg.diskLow', at, { label: 'status.clearCache', fix: 'clear-cache' }, { name: size })
     );
   }
-  const git = await promisify(execFile)('git', ['--version'], { timeout: 5000 }).catch(() => undefined);
+  const git = await promisify(execFile)('git', ['--version'], { timeout: 5000, windowsHide: true }).catch(
+    () => undefined
+  );
   checks.push(
     git !== undefined
       ? { name: 'git', ok: true, detail: git.stdout.trim() }
@@ -192,6 +194,21 @@ export async function runDoctorChecks(
   } catch (err) {
     checks.push(problem('storage', 'msg.damaged', String(err), undefined, { name: 'uas-doctor.sqlite' }));
   }
+
+  // The vault needs the storage. Look now and close: the checks below wait for the network, and Windows does
+  // not delete a file that is open.
+  let vault: DoctorCheck;
+  try {
+    const memory = new MemoryVault({
+      rootDir: join(resolveHomeDir(config), 'memory'),
+      storage: storage ?? createStorage({ backend: 'memory' }),
+    });
+    memory.list();
+    vault = { name: 'memory vault', ok: true, detail: 'accessible' };
+  } catch (err) {
+    vault = problem('memory vault', 'msg.damaged', String(err), undefined, { name: 'memory' });
+  }
+  storage?.close();
 
   // 4. Providers: exactly what the real router registers, plus legacy config warnings.
   const providerIds = buildProviderRouter(config).providerIds;
@@ -270,17 +287,7 @@ export async function runDoctorChecks(
   });
 
   // 6. Memory vault access.
-  try {
-    const vault = new MemoryVault({
-      rootDir: join(resolveHomeDir(config), 'memory'),
-      storage: storage ?? createStorage({ backend: 'memory' }),
-    });
-    vault.list();
-    checks.push({ name: 'memory vault', ok: true, detail: 'accessible' });
-  } catch (err) {
-    checks.push(problem('memory vault', 'msg.damaged', String(err), undefined, { name: 'memory' }));
-  }
-  storage?.close();
+  checks.push(vault);
 
   // 7. GPU (informational): no GPU is a valid setup, models then run on the CPU.
   const hw = await detectHardware();

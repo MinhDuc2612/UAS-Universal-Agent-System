@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
 import { UasConfigSchema, loadConfig, updateGlobalConfig } from '../../src/infrastructure/config/index.js';
 import { createRuntime, openLocalPolicy, type UasRuntime } from '../../src/runtime/factory.js';
 import { APPROVAL_MODES, decideMode, safeOrigin } from '../../src/security/approval-mode.js';
@@ -10,7 +10,10 @@ import { homeTools, HostShell, NullSandbox, Sandbox, SeatbeltSandbox } from '../
 import type { Operation } from '../../src/security/permissions.js';
 import { BUILTIN_TOOLS, ToolExecutor, type Tool, type Approver } from '../../src/runtime/tool-executor.js';
 
-const sandbox = new Sandbox({ root: process.cwd() });
+// Not the folder of UAS: after a build it has so many files that `rg` asks first.
+const root = mkdtempSync(join(tmpdir(), 'uas-approval-'));
+const sandbox = new Sandbox({ root });
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 const policy = new PolicyEngine({ policy: mergePolicies([]) });
 const origins = new Set(['https://enabled.test']);
 const read: Operation = { kind: 'file', action: 'read', target: 'a' };

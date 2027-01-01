@@ -1,6 +1,7 @@
 import Anser from 'anser';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { copyText } from '../../copy';
 import { useT } from '@/i18n';
 export function Terminal({ output, isStreaming = false }: { output: string; isStreaming?: boolean }) {
   const t = useT();
@@ -17,7 +18,7 @@ export function Terminal({ output, isStreaming = false }: { output: string; isSt
           disabled={!output}
           onClick={async () => {
             try {
-              await navigator.clipboard.writeText(output);
+              await copyText(output);
               setCopied(output);
             } catch {
               setCopied(undefined);

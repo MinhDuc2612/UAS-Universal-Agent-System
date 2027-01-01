@@ -1,4 +1,4 @@
-/** The landing page keeps its promises (docs/design.md): plain words, real proof, nothing that is only for show. */
+/** The landing page keeps its promises (DESIGN.md): plain words, real proof, nothing that is only for show. */
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 

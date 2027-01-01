@@ -136,6 +136,10 @@ it.each([
   expect(schedules.list()).toEqual([]);
 });
 
+it('takes a folder with quotes around it, as "Copy as path" of Windows gives it', () => {
+  expect(add({ cwd: `"${dir}"` }).cwd).toBe(realpathSync.native(dir));
+});
+
 it('works through the API, for the owner only', async () => {
   const server = new UasApiServer({
     runtime,

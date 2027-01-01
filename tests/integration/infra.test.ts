@@ -34,7 +34,7 @@ import { mockProvider, textResponse } from '../unit/runtime/mock-provider.js';
 
 let root: string;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'uas-infra-'));
+  root = mkdtempSync(join(tmpdir(), 'uas-infra-Bố-'));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -203,7 +203,7 @@ describe('IF-007 migrations + templates', () => {
     for (const kind of ['ci-github', 'ci-gitlab'] as const) {
       const text = TEMPLATES[kind].content;
       expect(text).not.toMatch(/npm (install|i) (-g|--global) uas(\s|$)/m);
-      expect(text).toContain('https://github.com/MinhDuc2612/UAS-Universal-Agent-System.git "$UAS_COMMIT"');
+      expect(text).toContain('https://github.com/MinhDuc2612/UAS---Universal-Agent-System.git "$UAS_COMMIT"');
       expect(text).toContain('FETCH_HEAD');
       const guard = text
         .split('\n')

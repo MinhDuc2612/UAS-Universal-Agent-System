@@ -1,6 +1,6 @@
 import type { MessageKey } from '../i18n';
 
-const BASE = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System/blob/main/docs/guides';
+const BASE = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System/blob/main/docs/guides';
 
 /** The short guides, in the order a new user needs them. */
 export const GUIDES: readonly { readonly label: MessageKey; readonly url: string }[] = [

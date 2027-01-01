@@ -14,7 +14,7 @@
  * against that list; anything else in it is dropped.
  */
 import { createHash } from 'node:crypto';
-import { chmodSync, constants, copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { parseJsonReply } from '../../ecosystem/workflow-runner.js';
@@ -42,6 +42,7 @@ import {
   type Scenario,
 } from '../eval-harness.js';
 import { analyzeTraces } from '../observability-analytics.js';
+import { renameSync } from '../../infrastructure/files.js';
 
 export const STATUSES = ['proposed', 'tested', 'failed-test', 'applied', 'rejected', 'rolled-back'] as const;
 export type ProposalStatus = (typeof STATUSES)[number];

@@ -1059,7 +1059,8 @@
   }
   .toast {
     position: fixed;
-    bottom: 20px;
+    top: 60px; /* below the top bar; the message box and its menus are at the bottom */
+    pointer-events: none;
     left: 50%;
     transform: translateX(-50%);
     z-index: 30;
@@ -2404,6 +2405,10 @@
   }
   .picture-share > :not(summary) {
     margin-top: 8px;
+  }
+  .qr {
+    width: min(220px, 100%);
+    border-radius: 8px;
   }
   .picture-share .mono {
     overflow-wrap: anywhere;

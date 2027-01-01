@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { holdOpen } from '../hold-open.js';
 import type { WorkTurn } from '../../src/ecosystem/store/auto.js';
 import { slashes } from '../../src/security/programs.js';
 import { attach } from '../../src/control/chat/attachments.js';
@@ -109,7 +110,8 @@ const start = (chat: Record<string, unknown> = {}): void => {
       storage: { backend: 'memory' },
       lowEnd: 'off',
       defaultModel: 'm',
-      chat,
+      // One more model call per change: only its own tests want it.
+      chat: { compare: false, ...chat },
     }),
     provider: model,
     approver: approvals.approver,
@@ -163,7 +165,7 @@ const textIn = (r: ChatRequest) =>
     .join('\n');
 
 beforeEach(() => {
-  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'uas-chat-')));
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'uas-chat-Bố-')));
   work = join(dir, 'work');
   mkdirSync(work);
   steps = [];
@@ -714,6 +716,86 @@ describe('the work check', () => {
     }
   });
 
+  const restart = (chat: Record<string, unknown>): void => {
+    engine.close();
+    runtime.close();
+    start(chat);
+  };
+
+  it('compares the work with the request once, adds what is missing, and checks that too', async () => {
+    restart({ compare: true });
+    project();
+    const { id } = engine.create({ cwd: work });
+    const stop = approveAll(id);
+    try {
+      steps = ['Sure: a state file and a note.'];
+      await say(id, 'what do we need?');
+      steps = [
+        write('state.txt', 'good'),
+        'All done!',
+        '- The note is not written.', // the second look
+        write('note.txt', 'hi'),
+        'Added the note.',
+        'must not be used',
+      ];
+      requests = [];
+      const turn = await say(id, 'yes, make both');
+      expect(turn.state).toBe('done');
+      expect(readFileSync(join(work, 'note.txt'), 'utf8')).toBe('hi');
+      expect(steps).toEqual(['must not be used']); // one look, one fix
+      const look = textIn(requests[2]!);
+      expect(requests[2]!.tools ?? []).toEqual([]);
+      expect(look).toContain('yes, make both');
+      expect(look).toContain('a state file and a note'); // what "both" means
+      expect(look).toContain('+good');
+      expect(look).not.toContain('All done!'); // not the model's own story
+      expect(textIn(requests[3]!)).toContain('- The note is not written.');
+      // The tests ran after the work and again after the addition.
+      expect(turn.items.filter((i) => i.type === 'tool' && i.name === 'bash')).toHaveLength(2);
+      const kept = chatMeta(runtime.sessions.getSession(id))!.turns.at(-1)!;
+      expect(kept.tokens).toBe(5 * 1010); // the look counts too
+    } finally {
+      stop();
+    }
+  });
+
+  it('a second look that finds nothing or fails leaves the work as it is', async () => {
+    restart({ compare: true, checks: false });
+    const { id } = engine.create({ cwd: work });
+    const stop = approveAll(id);
+    try {
+      for (const answer of ['DONE', new Error('no credit')]) {
+        requests = [];
+        steps = [write('a.txt', String(answer)), 'Written.', answer, 'must not be used'];
+        expect((await say(id, 'write a')).state).toBe('done');
+        expect(steps).toEqual(['must not be used']);
+      }
+      // No file changed: no extra call.
+      requests = [];
+      steps = ['Hello.'];
+      await say(id, 'hi');
+      expect(requests).toHaveLength(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('stop during the second look stops the turn', async () => {
+    restart({ compare: true, checks: false });
+    const { id } = engine.create({ cwd: work });
+    const stop = approveAll(id);
+    try {
+      steps = [write('a.txt', 'a'), 'Written.', 'hang'];
+      const { turnId } = await engine.send(id, { text: 'write a' });
+      await vi.waitFor(() => expect(requests).toHaveLength(3));
+      engine.stop(id);
+      await idle(id);
+      expect(engine.view(id).turns.find((t) => t.id === turnId)!.state).toBe('stopped');
+    } finally {
+      stop();
+    }
+  });
+
   it('checks nothing when it is off, and absolute mode can be turned off', async () => {
     engine.close();
     runtime.close();
@@ -1058,6 +1140,48 @@ it('undo works in a copy of a chat', async () => {
   expect(readFileSync(join(work, 'a.txt'), 'utf8')).toBe('original');
 });
 
+it.runIf(process.platform === 'win32' || process.platform === 'darwin')(
+  'undo gives the original back when the model spells one file in two ways',
+  async () => {
+    writeFileSync(join(work, 'Note.txt'), 'original');
+    const { id } = engine.create({ cwd: work, mode: 'auto-edit' });
+    steps = [
+      { tool: 'write', input: { path: 'Note.txt', content: 'one' } },
+      { tool: 'write', input: { path: 'note.txt', content: 'two' } },
+      'done',
+    ];
+    await say(id, 'change it');
+    steps = [{ tool: 'write', input: { path: 'NOTE.txt', content: 'three' } }, 'done'];
+    await say(id, 'again');
+    engine.undoTurn(id, engine.view(id).turns[0]!.id);
+    expect(readFileSync(join(work, 'Note.txt'), 'utf8')).toBe('original');
+  }
+);
+
+it.runIf(process.platform === 'win32')(
+  'undo changes nothing while another program holds one of the files',
+  async () => {
+    for (const f of ['a.txt', 'b.txt']) writeFileSync(join(work, f), 'original');
+    const { id } = engine.create({ cwd: work, mode: 'auto-edit' });
+    steps = [
+      { tool: 'write', input: { path: 'a.txt', content: 'new' } },
+      { tool: 'write', input: { path: 'b.txt', content: 'new' } },
+      'done',
+    ];
+    await say(id, 'change them');
+    const turn = engine.view(id).turns[0]!.id;
+    const letGo = await holdOpen(join(work, 'b.txt'));
+    try {
+      expect(() => engine.undoTurn(id, turn)).toThrow('b.txt');
+      expect(readFileSync(join(work, 'a.txt'), 'utf8')).toBe('new');
+    } finally {
+      await letGo();
+    }
+    expect(engine.undoTurn(id, turn).files).toEqual(['a.txt', 'b.txt']);
+    expect(readFileSync(join(work, 'b.txt'), 'utf8')).toBe('original');
+  }
+);
+
 it('undo copies: a stray file is no problem, and an unknown end state counts as changed', () => {
   const root = join(dir, 'checkpoints');
   const file = join(work, 'a.txt');
@@ -1120,4 +1244,19 @@ it('says so when the folder of the chat is gone, and does not make an empty one'
   expect(existsSync(work)).toBe(false);
   mkdirSync(work);
   expect(await say(id, 'hi')).toMatchObject({ state: 'done' });
+});
+
+it.runIf(process.platform === 'win32')('deletes a chat while another program holds one of its files', async () => {
+  writeFileSync(join(work, 'a.txt'), 'original');
+  const { id } = engine.create({ cwd: work, mode: 'auto-edit' });
+  steps = [{ tool: 'write', input: { path: 'a.txt', content: 'new' } }, 'done'];
+  await say(id, 'change it');
+  const saved = join(dir, 'home', 'checkpoints', id, engine.view(id).turns[0]!.id, 'files.json');
+  const letGo = await holdOpen(saved);
+  try {
+    engine.remove(id);
+    expect(() => engine.view(id)).toThrow('does not exist');
+  } finally {
+    await letGo();
+  }
 });

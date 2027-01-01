@@ -14,8 +14,13 @@ import { bareModel, withPrefix } from './prefix.js';
 
 // Never expose the provider's raw error body: it may echo authorization headers.
 function cloudError(error: unknown): ProviderError {
-  const { code, retryable } = toProviderErrorFromUnknown(error);
-  return { code, retryable, message: 'Cloud request failed (' + code + ')' };
+  const { code, retryable, timedOut } = toProviderErrorFromUnknown(error);
+  return {
+    code,
+    retryable,
+    message: 'Cloud request failed (' + code + ')',
+    ...(timedOut === true ? { timedOut } : {}),
+  };
 }
 export function cloudModels(cloud: CloudId, models: readonly string[]): ModelInfo[] {
   const maker = CLOUDS[cloud][1];

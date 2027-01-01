@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 
 const INSTALL =
   '# Install UAS from its own repo at a commit you trust (CI variable UAS_COMMIT, full SHA). Never `npm install -g uas`, that npm name is a different project.';
-const UAS_REPO = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System.git';
+const UAS_REPO = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System.git';
 /** Stops the job unless UAS_COMMIT is a full 40-character commit SHA (a tag or branch can move). */
 const GUARD =
   'echo "$UAS_COMMIT" | grep -Eqx \'[0-9a-f]{40}\' || { echo "Set the CI variable UAS_COMMIT to the full commit SHA of the UAS version you trust"; exit 1; }';

@@ -167,7 +167,9 @@ describe('GeminiAdapter', () => {
         ],
       },
     ]);
-    expect(res.content).toEqual([{ type: 'toolCall', id: 'gemini_0', name: 'get_weather', input: { city: 'Paris' } }]);
+    expect(res.content).toEqual([
+      { type: 'toolCall', id: expect.any(String), name: 'get_weather', input: { city: 'Paris' } },
+    ]);
   });
 
   it('maps assistant toolCall + tool result back to Gemini parts', async () => {
@@ -190,7 +192,7 @@ describe('GeminiAdapter', () => {
     expect(contents[1]?.role).toBe('model');
     expect(contents[1]?.parts).toEqual([{ functionCall: { name: 'get_weather', args: { city: 'Paris' } } }]);
     expect(contents[2]?.role).toBe('user');
-    expect(contents[2]?.parts).toEqual([{ functionResponse: { name: 'gemini_0', response: { content: 'sunny' } } }]);
+    expect(contents[2]?.parts).toEqual([{ functionResponse: { name: 'get_weather', response: { content: 'sunny' } } }]);
   });
 
   it('maps finishReason MAX_TOKENS to maxTokens and SAFETY to refusal', async () => {
@@ -277,7 +279,7 @@ describe('GeminiAdapter', () => {
       }
       if (ev.type === 'done')
         expect(ev.response.content).toEqual([
-          { type: 'toolCall', id: 'gemini_0', name: 'get_weather', input: { city: 'Paris' } },
+          { type: 'toolCall', id: expect.any(String), name: 'get_weather', input: { city: 'Paris' } },
         ]);
     }
     expect(starts).toEqual(['get_weather']);
@@ -333,7 +335,9 @@ describe('Gemini pictures', () => {
   });
 
   it('keeps a picture of a streamed answer', async () => {
-    const frame = JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Here' }, { inlineData }] } }] });
+    const frame = JSON.stringify({
+      candidates: [{ content: { parts: [{ text: 'Here' }, { inlineData }] }, finishReason: 'STOP' }],
+    });
     const { fetch } = mockFetch([sseResponse([`data: ${frame}\n\n`])]);
     const events = [];
     for await (const e of new GeminiAdapter({ apiKey: 'k', fetch }).chatStream(req())) events.push(e);

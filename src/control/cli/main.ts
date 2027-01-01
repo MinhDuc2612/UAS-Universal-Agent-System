@@ -12,6 +12,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCli, defaultCwd, loadCliConfig, type CliContext } from './index.js';
+import { useFirst, useShare } from '../setup.js';
 import { CHAT_USAGE, parseChatArgs, startChat } from '../tui/index.js';
 import { UAS_VERSION } from '../../runtime/factory.js';
 import { countUnmatchedIn } from '../../infrastructure/observability/unmatched.js';
@@ -35,6 +36,8 @@ export async function main(argv: readonly string[]): Promise<number> {
 async function dispatch(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   for (const warning of loadEnvFile(join(homedir(), '.uas', '.env'))) process.stderr.write(`Warning: ${warning}\n`);
+  useFirst(join(homedir(), '.uas'));
+  useShare(join(homedir(), '.uas'));
   const cwd = defaultCwd();
   let config;
   try {

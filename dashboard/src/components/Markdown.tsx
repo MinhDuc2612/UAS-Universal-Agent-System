@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { copyText } from '../copy';
 import { useT } from '../i18n';
 
 /** `**bold**`, `` `code` ``, *italic* and links. Only https links are links. */
@@ -29,7 +30,12 @@ function Code({ text, lang }: { text: string; lang: string }) {
         <span>{lang}</span>
         <button
           className="link-btn"
-          onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}
+          onClick={() =>
+            void copyText(text).then(
+              () => setCopied(true),
+              () => undefined
+            )
+          }
           aria-label={t('chat.copy')}
         >
           {copied ? '✓' : t('chat.copy')}

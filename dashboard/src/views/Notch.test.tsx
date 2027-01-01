@@ -47,6 +47,7 @@ function setUp(
     maxParallel: 3,
     absolute: true,
     checks: true,
+    compare: true,
     escalateModel: null,
     autoAdd: true,
     autoUse: true,
@@ -229,6 +230,22 @@ it('reads the chats again after a new connection: UAS stopped, so nothing works 
   expect(document.querySelector('.notch-dot')).toHaveClass('working');
   act(() => opened!());
   await waitFor(() => expect(document.querySelector('.notch-dot')).toHaveClass('idle'));
+});
+
+it('a list of chats that comes late does not hide a newer question', async () => {
+  const late: ((list: { chats: ChatView[] }) => void)[] = [];
+  vi.spyOn(api, 'chats').mockImplementation(() => new Promise((done) => void late.push(done as never)));
+  render(<Notch />);
+  await waitFor(() => expect(api.eventsFollow).toHaveBeenCalled());
+  act(() => feed(event('waiting')));
+  expect(bar()).toHaveTextContent('Fix the login');
+  // This list was made before the question came.
+  await act(async () => late[0]!({ chats: [chat({ state: 'idle' })] }));
+  expect(bar().querySelector('.notch-dot')).toHaveClass('waiting');
+  // UAS asks again, and takes the list that is up to date.
+  await waitFor(() => expect(late).toHaveLength(2));
+  await act(async () => late[1]!({ chats: [chat({ state: 'waiting' }), chat({ id: 'c2', title: 'Old' })] }));
+  expect(bar().querySelector('.notch-dot')).toHaveClass('waiting');
 });
 
 it('shows only what the user chose', async () => {

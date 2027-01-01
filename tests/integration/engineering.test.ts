@@ -2,6 +2,8 @@
  * UAS — Git ops + artifacts (SE-008), worktrees (RT-008), provenance (SG-020),
  * second-model review (SG-023). Temp git repos only.
  */
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -236,6 +238,27 @@ describe('RT-008 runs in an isolated worktree', () => {
       }
     }
   );
+
+  it('a merge is done, and its branch gone, also when a program still works in the copy', async () => {
+    const repo = await initRepo();
+    const trees = new WorktreeManager(repo);
+    const wt = await trees.create('busy');
+    writeFileSync(join(wt.path, 'made.txt'), '1');
+    await trees.commit(wt, 'uas: work');
+    // Windows does not delete the folder that a program works in.
+    const other = spawn(process.execPath, ['-e', 'console.log(1); setTimeout(() => {}, 60_000)'], { cwd: wt.path });
+    try {
+      await once(other.stdout, 'data');
+      await trees.merge('busy');
+    } finally {
+      const ended = once(other, 'exit');
+      other.kill();
+      await ended;
+    }
+    expect(existsSync(join(repo.cwd, 'made.txt'))).toBe(true);
+    expect((await git(repo.cwd, ['branch', '--list', 'uas/agent/*'])).trim()).toBe('');
+    await trees.create('busy');
+  });
 
   it('a commit that the model made itself counts as work', async () => {
     const trees = new WorktreeManager(await initRepo());

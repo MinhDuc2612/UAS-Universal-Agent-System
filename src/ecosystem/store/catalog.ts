@@ -5,12 +5,14 @@
  * repo at most once a day and keeps it for offline use. Every entry is pinned
  * to one exact commit or package version, so its content cannot change unseen.
  */
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { renameSync } from '../../infrastructure/files.js';
 import shipped from '../../../catalog/index.json' with { type: 'json' };
 
-const CATALOG_URL = 'https://raw.githubusercontent.com/MinhDuc2612/UAS-Universal-Agent-System/main/catalog/index.json';
+const CATALOG_URL =
+  'https://raw.githubusercontent.com/MinhDuc2612/UAS---Universal-Agent-System/main/catalog/index.json';
 const DAY_MS = 86_400_000;
 const MAX_BYTES = 2_000_000;
 

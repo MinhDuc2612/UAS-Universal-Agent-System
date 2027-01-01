@@ -1,18 +1,20 @@
 /**
  * UAS — Pictures, voices and songs for another computer. The computer with ComfyUI listens on its Tailscale
  * address only, not on the Wi-Fi. Did its owner turn on Tailscale Funnel for this port? Then Tailscale brings the
- * questions from the internet, and the other computer needs no Tailscale. It takes one kind of question, "make
- * this", with a pass.
- * It gives no chats, no files and no commands. The other UAS sends its job here and shows the result in its own chat.
+ * questions from the internet, and the other computer needs no Tailscale. It takes two kinds of questions, "make
+ * this" and "give me the newest UAS app", with a pass.
+ * It gives no chats, no files of the owner and no commands. The other UAS sends its job here and shows the result in its own chat.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer, type Server, type ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { say } from '../messages/index.js';
 import { PlainError, type PlainBody } from '../messages/plain.js';
+import { newestIn } from '../installers.js';
 import { PICTURE_SHAPES } from './contract.js';
 import type { PictureJob } from './pictures.js';
 
@@ -165,6 +167,8 @@ export class PictureShare {
       /** Undefined: do not share. */
       readonly pass: () => string | undefined;
       readonly make: Make;
+      /** Installers for the other computer, a folder for each version: `0.5.5/UAS-mac-arm64.dmg`. */
+      readonly installers?: string;
       /** For tests. */
       readonly address?: () => string | undefined;
       readonly funnel?: (port: number) => Promise<string | undefined>;
@@ -200,6 +204,9 @@ export class PictureShare {
       const given = Buffer.from(req.headers.authorization ?? '');
       const expected = Buffer.from(`Bearer ${this.options.pass() ?? newPass()}`);
       const known = given.length === expected.length && timingSafeEqual(given, expected);
+      const app = /^\/app\/(UAS-(?:mac|windows)-(?:arm64|x64)\.(?:dmg|exe))$/.exec(req.url ?? '')?.[1];
+      if (known && app !== undefined && (req.method === 'GET' || req.method === 'HEAD'))
+        return this.give(app, req.method === 'HEAD', res);
       if (!known || req.method !== 'POST' || req.url !== '/make') {
         res.writeHead(known ? 404 : 401, { connection: 'close' }).end();
         return;
@@ -253,6 +260,19 @@ export class PictureShare {
       if (this.server === server) this.shut(); // the address is gone, or the port is taken: the next check tries again
     });
     this.server = server.listen(this.port, want);
+  }
+
+  /** The newest installer, or only its version. */
+  private give(file: string, onlySay: boolean, res: ServerResponse): void {
+    const dir = this.options.installers;
+    const version = dir === undefined ? undefined : newestIn(dir, file);
+    if (dir === undefined || version === undefined) return void res.writeHead(404, { connection: 'close' }).end();
+    const path = join(dir, version, file);
+    res.writeHead(200, { 'x-uas-version': version, 'content-length': statSync(path).size });
+    if (onlySay) return void res.end();
+    const from = createReadStream(path).on('error', () => res.destroy());
+    res.on('close', () => from.destroy());
+    from.pipe(res);
   }
 
   close(): void {

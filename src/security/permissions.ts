@@ -16,6 +16,8 @@
  * first matching `allow` decides (subject to its approval requirement).
  */
 
+import { nativePath } from './programs.js';
+
 /** Kinds of operation a permission rule can govern. */
 export type OperationKind = 'tool' | 'file' | 'command' | 'network' | 'config';
 
@@ -114,8 +116,7 @@ export function matchPath(pattern: string, path: string): boolean {
  */
 export function plainPath(path: string, platform: NodeJS.Platform = process.platform): string {
   if (platform !== 'win32') return path;
-  return path
-    .replaceAll('\\', '/')
+  return nativePath(path.replaceAll('\\', '/'), platform)
     .split('/')
     .map((part, i) => {
       if (/^\.{1,2}$/.test(part) || (i === 0 && /^[a-z]:$/i.test(part))) return part;

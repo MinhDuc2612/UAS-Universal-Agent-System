@@ -287,12 +287,12 @@ const TEST_PATH = /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\.[^/]+$|(^|\
  * graders may read (the project's packages).
  */
 function fromCommit(project: string, commit: string, folder: string): string[] {
-  const git = (args: string[]) => spawnSync('git', ['-C', project, ...args], { maxBuffer: 2 ** 30 });
+  const git = (args: string[]) => spawnSync('git', ['-C', project, ...args], { maxBuffer: 2 ** 30, windowsHide: true });
   if (git(['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]).status !== 0)
     throw new Error(`${commit} is not a commit in this project`);
   const before = git(['archive', '--format=tar', `${commit}^`]);
   if (before.status !== 0) throw new Error(`${commit} has no parent: there is no "before" to start from`);
-  const tar = spawnSync('tar', ['-x', '-C', folder], { input: before.stdout });
+  const tar = spawnSync('tar', ['-x', '-C', folder], { input: before.stdout, windowsHide: true });
   if (tar.status !== 0) throw new Error(`could not unpack ${commit}^: ${tar.stderr.toString().trim()}`);
   const changed = git(['diff', '--name-status', '--no-renames', '-z', `${commit}^`, commit])
     .stdout.toString()
@@ -405,7 +405,10 @@ async function grade(
 
 /** Docker only when the grader names an image and Docker runs; else the Mac sandbox; else the plain shell. */
 function commandBackend(image: string | undefined, reads: readonly string[] = []): SandboxBackend {
-  if (image !== undefined && spawnSync('docker', ['info'], { stdio: 'ignore', timeout: 5000 }).status === 0)
+  if (
+    image !== undefined &&
+    spawnSync('docker', ['info'], { stdio: 'ignore', timeout: 5000, windowsHide: true }).status === 0
+  )
     return new DockerSandbox(image);
   // The Node that runs UAS, so a scenario's `node --test` works when Node lives in the home folder.
   const seatbelt = new SeatbeltSandbox([dirname(dirname(realpathSync(process.execPath))), ...reads]);

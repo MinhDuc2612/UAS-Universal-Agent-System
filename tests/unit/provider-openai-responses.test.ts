@@ -90,6 +90,7 @@ describe('OpenAI Responses adapter (ChatGPT plan)', () => {
           strict: false,
         },
       ],
+      include: ['reasoning.encrypted_content'],
       store: false,
       stream: true,
     });

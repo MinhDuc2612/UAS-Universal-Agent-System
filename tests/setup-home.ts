@@ -16,7 +16,7 @@ const cache =
 process.env['PLAYWRIGHT_BROWSERS_PATH'] ??= join(realHome, cache, 'ms-playwright');
 // The offline runner sets this probe flag only after selecting an OS sandbox.
 for (const key of Object.keys(process.env)) {
-  if (key.startsWith('UAS_') && key !== 'UAS_OFFLINE_OS') delete process.env[key];
+  if (key.startsWith('UAS_') && !['UAS_OFFLINE_OS', 'UAS_NET_TESTS'].includes(key)) delete process.env[key];
 }
 for (const who of ['AUTHOR', 'COMMITTER']) {
   process.env[`GIT_${who}_NAME`] ??= 'UAS Test';

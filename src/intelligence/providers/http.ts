@@ -8,7 +8,8 @@
  * Adapters accept an injectable `FetchFn` so the test suite runs fully
  * offline (mocked `Response` objects, no live keys, no network).
  */
-import type { ChatRequest, ChatResponse, ContentBlock, ModelInfo, ProviderError } from './interface.js';
+import { randomUUID } from 'node:crypto';
+import type { ChatMessage, ChatRequest, ChatResponse, ContentBlock, ModelInfo, ProviderError } from './interface.js';
 
 /** Minimal fetch init the adapters need (a subset of `RequestInit`). */
 export interface FetchInit {
@@ -21,20 +22,130 @@ export interface FetchInit {
 /** Injectable fetch. Tests pass a mock; production uses the global `fetch`. */
 export type FetchFn = (url: string, init?: FetchInit) => Promise<Response>;
 
-/** Default fetch backed by the platform global. */
-export const defaultFetch: FetchFn = (url, init) => fetch(url, init);
-
 /** Default time limit for one model call. */
 export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+
+let patient: object | undefined;
+
+/**
+ * Node's `fetch` gives up ("fetch failed") when a server sends nothing for 5 minutes, before the
+ * time limit above. A slow model that answers in one piece needs longer, so model calls get their
+ * own connection pool. Node does not export the pool class; its global pool has it.
+ */
+function patientPool(): object | undefined {
+  if (patient !== undefined) return patient;
+  void globalThis.Response; // Node makes the global pool when a fetch class is first used.
+  const pool = (globalThis as Record<symbol, unknown>)[Symbol.for('undici.globalDispatcher.1')] as object | undefined;
+  // Another pool (a proxy, a test mock) was set on purpose: leave it.
+  if (pool?.constructor.name !== 'Agent') return undefined;
+  const Pool = pool.constructor as new (options: object) => object;
+  patient = new Pool({ headersTimeout: DEFAULT_TIMEOUT_MS, bodyTimeout: DEFAULT_TIMEOUT_MS });
+  return patient;
+}
+
+/** Default fetch backed by the platform global. */
+export const defaultFetch: FetchFn = (url, init) => {
+  const dispatcher = patientPool();
+  return fetch(url, { ...init, ...(dispatcher !== undefined ? { dispatcher } : {}) } as RequestInit);
+};
 
 /**
  * Signal for one model call: the caller's cancel signal plus a time limit, so
  * a stuck server cannot hang the agent and a cancel stops the call at once.
- * ponytail: total-time limit; switch to an idle timer if long local streams hit it.
  */
 export function callSignal(cancel: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const limit = AbortSignal.timeout(timeoutMs);
   return cancel === undefined ? limit : AbortSignal.any([cancel, limit]);
+}
+
+/**
+ * The same for a stream, but the limit is the wait for the next piece: a slow model that still writes is
+ * not stuck. Call `alive` for each piece.
+ */
+export function streamSignal(
+  cancel: AbortSignal | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; alive: () => void; end: () => void } {
+  const idle = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const end = (): void => clearTimeout(timer);
+  const alive = (): void => {
+    end();
+    timer = setTimeout(
+      () => idle.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
+      timeoutMs
+    );
+    timer.unref();
+  };
+  alive();
+  return { signal: cancel === undefined ? idle.signal : AbortSignal.any([cancel, idle.signal]), alive, end };
+}
+
+/** An id for a tool call when the server gives none. New each time: a chat can hold many calls. */
+export const newCallId = (prefix: string): string => `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+
+/** A stream that stopped before the server said that the answer is complete. */
+export const brokenOff = (): ProviderError => ({
+  code: 'network',
+  message: 'The answer broke off before it was complete',
+  retryable: true,
+  brokeOff: true,
+});
+
+/** Most turns whose extra data is kept. */
+const TURNS_KEPT = 500;
+
+/** The hidden data of an answer, by its content, until the agent loop saves it with the message. */
+const hiddenData = new WeakMap<readonly ContentBlock[], NonNullable<ChatMessage['hidden']>>();
+export const hiddenOf = (content: readonly ContentBlock[]): ChatMessage['hidden'] => hiddenData.get(content);
+
+/**
+ * What a provider wants back with an assistant turn but UAS does not show: thinking, signatures. It comes from the
+ * saved message (`hidden`). For a caller that keeps only the content, a turn is known by its first tool-call id,
+ * else by its text. Only the same model gets it back.
+ */
+export class TurnMemory<T> {
+  private readonly turns = new Map<string, T>();
+
+  /** `kind`: the API that this data belongs to. Two APIs can have a model of the same name. */
+  constructor(private readonly kind: string) {}
+
+  private key(model: string, blocks: readonly ContentBlock[]): string | undefined {
+    const call = blocks.find((b) => b.type === 'toolCall');
+    if (call?.type === 'toolCall') return `${model} tool:${call.id}`;
+    const text = blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    return text === '' ? undefined : `${model} text:${text}`;
+  }
+
+  keep(model: string, blocks: readonly ContentBlock[], extra: T | undefined): void {
+    const key = this.key(model, blocks);
+    if (key === undefined) return;
+    this.turns.delete(key);
+    if (extra === undefined) return;
+    hiddenData.set(blocks, { kind: this.kind, model, data: extra });
+    this.turns.set(key, extra);
+    if (this.turns.size > TURNS_KEPT) this.turns.delete(this.turns.keys().next().value!);
+  }
+
+  of(model: string, { content, hidden }: ChatMessage): T | undefined {
+    if (hidden?.kind === this.kind && hidden.model === model) return hidden.data as T;
+    const key = this.key(model, content);
+    return key === undefined ? undefined : this.turns.get(key);
+  }
+}
+
+/** The cached part of the prompt, as OpenAI and the servers like it say it. It is part of the prompt tokens. */
+export interface CacheDetails {
+  readonly cached_tokens?: unknown;
+  readonly cache_write_tokens?: unknown;
+}
+export function cacheUsage(details: CacheDetails | null | undefined): {
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+} {
+  const read = Number(details?.cached_tokens ?? 0);
+  const write = Number(details?.cache_write_tokens ?? 0);
+  return { ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}) };
 }
 
 /** A `data:<type>;base64,<data>` image URL split into its parts; undefined for a web URL. */
@@ -50,9 +161,26 @@ export function requireInlineImage(url: string, provider: string): { mimeType: s
   return img;
 }
 
-/** Parse a JSON response body. */
+/** Parse a JSON response body. An empty or cut-off body is a server error, so the router asks once more. */
 export async function readJson<T>(res: Response): Promise<T> {
-  return (await res.json()) as T;
+  try {
+    return (await res.json()) as T;
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+    const error: ProviderError = {
+      code: 'server',
+      message: `The provider sent a broken answer (${err.message})`,
+      retryable: true,
+    };
+    throw error;
+  }
+}
+
+/** One tool message per result, for APIs that take one each: with several in one, all but the first got lost. */
+export function oneResultEach(messages: readonly ChatMessage[]): ChatMessage[] {
+  return messages.flatMap((m) =>
+    m.role === 'tool' && m.content.length > 1 ? m.content.map((block) => ({ ...m, content: [block] })) : [m]
+  );
 }
 
 /** A parsed Server-Sent-Events frame. */
@@ -73,11 +201,12 @@ export async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerat
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-      let sep: number;
-      while ((sep = buffer.indexOf('\n\n')) !== -1) {
-        const rawFrame = buffer.slice(0, sep);
-        buffer = buffer.slice(sep + 2);
+      buffer += decoder.decode(value, { stream: true });
+      // Not `replace` on each piece: a `\r\n` can be split between two pieces.
+      let sep: RegExpExecArray | null;
+      while ((sep = /\r?\n\r?\n/.exec(buffer)) !== null) {
+        const rawFrame = buffer.slice(0, sep.index);
+        buffer = buffer.slice(sep.index + sep[0].length);
         const frame = parseSseFrame(rawFrame);
         if (frame) yield frame;
       }
@@ -92,7 +221,7 @@ export async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerat
 function parseSseFrame(raw: string): SseFrame | undefined {
   let event: string | undefined;
   const dataParts: string[] = [];
-  for (const line of raw.split('\n')) {
+  for (const line of raw.split(/\r?\n/)) {
     if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:')) dataParts.push(line.slice(5).replace(/^ /, ''));
   }
@@ -142,49 +271,61 @@ export async function toProviderError(res: Response): Promise<ProviderError> {
   let raw: unknown;
   try {
     raw = await res.json();
-    const err = raw as { error?: { message?: string }; message?: string };
-    message = err?.error?.message ?? err?.message ?? message;
+    // Ollama sends the reason as plain text in `error`.
+    const err = raw as { error?: { message?: string } | string; message?: string };
+    message = (typeof err?.error === 'string' ? err.error : err?.error?.message) ?? err?.message ?? message;
   } catch {
     // Non-JSON body: keep the status-based message.
   }
+  return { code, message, retryable: canRetry(code, res.status), raw };
+}
+
+const canRetry = (code: ProviderError['code'], status: number): boolean =>
+  (code === 'rateLimit' && status !== 402) || code === 'server' || code === 'network';
+
+/** An `error` inside an answer that began as HTTP 200. Its `code` is often an HTTP status. */
+export function errorInAnswer(error: unknown): ProviderError {
+  const { code: status, message } = (typeof error === 'object' && error !== null ? error : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const code = typeof status === 'number' && status >= 400 ? statusToCode(status) : 'server';
+  const text = typeof error === 'string' ? error : typeof message === 'string' ? message : JSON.stringify(error);
   return {
     code,
-    message,
-    retryable: (code === 'rateLimit' && res.status !== 402) || code === 'server' || code === 'network',
-    raw,
+    message: `The model server sent no answer: ${text}`,
+    retryable: canRetry(code, typeof status === 'number' ? status : 500),
+    raw: error,
   };
 }
 
+/** The connection broke: asking again often works. */
+const BROKE: ReadonlySet<string> = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET']);
 const NO_CONNECTION: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
-  'ECONNRESET',
-  'EPIPE',
   'ENOTFOUND',
   'EAI_AGAIN',
   'EHOSTUNREACH',
   'ENETUNREACH',
   'ENETDOWN',
-  'UND_ERR_SOCKET',
 ]);
 
 /** Coerce an unknown thrown value into a `ProviderError`. */
 export function toProviderErrorFromUnknown(err: unknown): ProviderError {
   if (isProviderError(err)) return err;
   const message = err instanceof Error ? err.message : String(err);
-  const timeout = (value: unknown): boolean => {
-    if (typeof value !== 'object' || value === null) return false;
-    const code = 'code' in value ? value.code : undefined;
-    return (
-      ('name' in value && value.name === 'TimeoutError') ||
-      code === 'ETIMEDOUT' ||
-      (typeof code === 'string' && /^UND_ERR_.*_TIMEOUT$/.test(code))
-    );
-  };
-  if (timeout(err) || (err instanceof Error && timeout(err.cause))) {
+  const reasons = [err, err instanceof Error ? err.cause : undefined].map(
+    (e) => (e ?? {}) as { name?: unknown; code?: unknown }
+  );
+  // No connection in time: the question was never sent, so asking again is safe.
+  if (reasons.some((e) => e.code === 'ETIMEDOUT' || e.code === 'UND_ERR_CONNECT_TIMEOUT'))
     return { code: 'network', message, retryable: true };
-  }
+  if (reasons.some((e) => e.name === 'TimeoutError' || /^UND_ERR_.*_TIMEOUT$/.test(String(e.code))))
+    return { code: 'network', message, retryable: false, timedOut: true };
   // No connection, or one that broke: `fetch` puts the reason in `cause`.
   const cause = err instanceof Error ? (err.cause as { code?: unknown } | undefined)?.code : undefined;
+  if (typeof cause === 'string' && BROKE.has(cause))
+    return { code: 'network', message, retryable: true, brokeOff: true };
   if (typeof cause === 'string' && NO_CONNECTION.has(cause)) return { code: 'network', message, retryable: false };
   return { code: 'unknown', message, retryable: false };
 }

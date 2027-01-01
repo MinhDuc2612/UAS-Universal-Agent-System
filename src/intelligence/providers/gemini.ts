@@ -31,7 +31,13 @@ import {
   toProviderError,
   toProviderErrorFromUnknown,
   type FetchFn,
+  brokenOff,
   callSignal,
+  errorInAnswer,
+  newCallId,
+  streamSignal,
+  TurnMemory,
+  cacheUsage,
   DEFAULT_TIMEOUT_MS,
   withoutPicture,
 } from './http.js';
@@ -74,6 +80,7 @@ interface GeminiPart {
   inlineData?: { mimeType: string; data: string };
   /** True: a sketch of a thinking model, not its answer. */
   thought?: boolean;
+  thoughtSignature?: string;
   functionCall?: { name: string; args?: Record<string, unknown> };
   functionResponse?:
     { name: string; response?: Record<string, unknown> } | { name: string; response?: Record<string, unknown> }[];
@@ -98,7 +105,14 @@ interface GeminiCandidate {
 interface GeminiResponse {
   candidates?: GeminiCandidate[];
   promptFeedback?: { blockReason?: string };
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    /** Part of `promptTokenCount`. */
+    cachedContentTokenCount?: number;
+  };
+  error?: unknown;
 }
 
 export class GeminiAdapter implements ProviderAdapter {
@@ -109,6 +123,8 @@ export class GeminiAdapter implements ProviderAdapter {
   private readonly modelsPath: string;
   private readonly fetch: FetchFn;
   private readonly timeoutMs: number;
+  /** Gemini 3 refuses its own tool calls without the signature it gave them. A saved chat has null for "none". */
+  private readonly signatures = new TurnMemory<(string | null | undefined)[]>('gemini');
   /** Offline cache of discovered models (lets listModels work without network). */
   private modelCache: readonly ModelInfo[] = knownModels('gemini', KNOWN_GEMINI_MODELS);
 
@@ -186,6 +202,7 @@ export class GeminiAdapter implements ProviderAdapter {
   }
 
   async *chatStream(request: ChatRequest): AsyncGenerator<StreamEvent> {
+    const { signal, alive, end } = streamSignal(request.signal, this.timeoutMs);
     const body = this.buildBody(request);
     let res: Response;
     try {
@@ -193,7 +210,7 @@ export class GeminiAdapter implements ProviderAdapter {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify(body),
-        signal: callSignal(request.signal, this.timeoutMs),
+        signal,
       });
     } catch (err) {
       yield { type: 'error', error: toProviderErrorFromUnknown(err) };
@@ -208,44 +225,46 @@ export class GeminiAdapter implements ProviderAdapter {
       return;
     }
 
-    let text = '';
-    let stopReason: ChatResponse['stopReason'] = 'end';
-    const toolCalls: ContentBlock[] = [];
-    const pictures: ContentBlock[] = [];
-    const usage = { inputTokens: 0, outputTokens: 0 };
-
-    for await (const frame of sseFrames(res.body)) {
-      let data: GeminiResponse;
-      try {
-        data = JSON.parse(frame.data) as GeminiResponse;
-      } catch {
-        continue;
-      }
-      const candidate = data.candidates?.[0];
-      for (const part of candidate?.content?.parts ?? []) {
-        if (part.text) {
-          text += part.text;
-          yield { type: 'textDelta', text: part.text };
+    const parts: GeminiPart[] = [];
+    let last: GeminiResponse = {};
+    let finishReason: string | undefined;
+    try {
+      for await (const frame of sseFrames(res.body)) {
+        alive();
+        let data: GeminiResponse;
+        try {
+          data = JSON.parse(frame.data) as GeminiResponse;
+        } catch {
+          continue;
         }
-        pictures.push(...pictureIn(part));
-        const fc = part.functionCall;
-        if (fc) {
-          const id = `gemini_${toolCalls.length}`;
-          toolCalls.push({ type: 'toolCall', id, name: fc.name, input: fc.args ?? {} });
-          yield { type: 'toolCallStart', id, name: fc.name };
+        if (data.error !== undefined) {
+          yield { type: 'error', error: errorInAnswer(data.error) };
+          return;
         }
+        const candidate = data.candidates?.[0];
+        for (const part of candidate?.content?.parts ?? []) {
+          parts.push(part);
+          if (part.text) yield { type: part.thought === true ? 'thinkingDelta' : 'textDelta', text: part.text };
+        }
+        finishReason = candidate?.finishReason ?? data.promptFeedback?.blockReason ?? finishReason;
+        last = { ...last, ...data };
       }
-      if (candidate?.finishReason) stopReason = mapFinishReason(candidate.finishReason);
-      if (data.usageMetadata) {
-        usage.inputTokens = data.usageMetadata.promptTokenCount ?? 0;
-        usage.outputTokens = data.usageMetadata.candidatesTokenCount ?? 0;
-      }
+    } catch (err) {
+      yield { type: 'error', error: toProviderErrorFromUnknown(err) };
+      return;
+    } finally {
+      end();
     }
-
-    const content: ContentBlock[] = [];
-    if (text.length > 0) content.push({ type: 'text', text });
-    content.push(...pictures, ...toolCalls);
-    yield { type: 'done', response: { model: request.model, content, stopReason, usage, raw: { id: 'stream' } } };
+    if (finishReason === undefined) {
+      yield { type: 'error', error: brokenOff() };
+      return;
+    }
+    const whole = { ...last, candidates: [{ ...last.candidates?.[0], content: { parts } }] };
+    if (last.promptFeedback?.blockReason === undefined) whole.candidates[0]!.finishReason = finishReason;
+    const response = this.toResponse(request.model, whole);
+    for (const b of response.content)
+      if (b.type === 'toolCall') yield { type: 'toolCallStart', id: b.id, name: b.name };
+    yield { type: 'done', response: { ...response, raw: { id: 'stream' } } };
   }
 
   private headers(): Record<string, string> {
@@ -256,7 +275,7 @@ export class GeminiAdapter implements ProviderAdapter {
   private pictureBody(request: ChatRequest, shape: PictureShape): GeminiRequest {
     const aspectRatio = { square: '1:1', wide: '16:9', tall: '9:16' }[shape];
     return {
-      contents: request.messages.slice(-1).map((m) => this.toGeminiMessage(m)),
+      contents: request.messages.slice(-1).map((m) => this.toGeminiMessage(m, request)),
       generationConfig: {
         responseModalities: ['TEXT', 'IMAGE'],
         ...(pictureJob(request).source === undefined ? { imageConfig: { aspectRatio } } : {}),
@@ -267,7 +286,11 @@ export class GeminiAdapter implements ProviderAdapter {
   private buildBody(request: ChatRequest): GeminiRequest {
     const systemMessages = request.messages.filter((m) => m.role === 'system');
     const body: GeminiRequest = {
-      contents: request.messages.filter((m) => m.role !== 'system').map((m) => this.toGeminiMessage(m)),
+      contents: request.messages
+        .filter((m) => m.role !== 'system')
+        .map((m) => this.toGeminiMessage(m, request))
+        // Gemini refuses an empty message, and one empty answer would then block the whole chat.
+        .filter((m) => m.parts.length > 0),
     };
     const systemText = systemMessages
       .flatMap((m) => m.content)
@@ -299,19 +322,35 @@ export class GeminiAdapter implements ProviderAdapter {
     return body;
   }
 
-  private toGeminiMessage(message: ChatMessage): { role: string; parts: GeminiPart[] } {
+  private toGeminiMessage(message: ChatMessage, request: ChatRequest): { role: string; parts: GeminiPart[] } {
     if (message.role === 'assistant') {
       const parts: GeminiPart[] = [];
+      const signatures = this.signatures.of(request.model, message);
+      let calls = 0;
       for (const b of message.content) {
-        if (b.type === 'toolCall') parts.push({ functionCall: { name: b.name, args: b.input } });
-        else if (b.type === 'text') parts.push({ text: b.text });
+        if (b.type === 'toolCall') {
+          // A call of another model has no signature. Google's docs give this word for it; Gemini 3 wants one on the first call.
+          const none =
+            calls === 0 && /gemini-[3-9]/.test(request.model) ? 'skip_thought_signature_validator' : undefined;
+          const thoughtSignature = signatures !== undefined ? (signatures[calls] ?? undefined) : none;
+          calls += 1;
+          parts.push({
+            functionCall: { name: b.name, args: b.input },
+            ...(thoughtSignature !== undefined ? { thoughtSignature } : {}),
+          });
+        } else if (b.type === 'text' && b.text !== '') parts.push({ text: b.text });
       }
       return { role: 'model', parts };
     }
     if (message.role === 'tool') {
+      const nameOf = (id: UasId): string => {
+        for (const m of request.messages)
+          for (const b of m.content) if (b.type === 'toolCall' && b.id === id) return b.name;
+        return id;
+      };
       const parts: GeminiPart[] = message.content.map((b) =>
         b.type === 'toolResult'
-          ? { functionResponse: { name: b.toolCallId, response: { content: b.content } } }
+          ? { functionResponse: { name: nameOf(b.toolCallId), response: { content: b.content } } }
           : { text: b.type === 'text' ? b.text : JSON.stringify(b) }
       );
       return { role: 'user', parts };
@@ -330,19 +369,36 @@ export class GeminiAdapter implements ProviderAdapter {
   private toResponse(model: UasId, data: GeminiResponse): ChatResponse {
     const candidate = data.candidates?.[0];
     const content: ContentBlock[] = [];
+    const signatures: (string | undefined)[] = [];
     for (const part of candidate?.content?.parts ?? []) {
-      if (part.text) content.push({ type: 'text', text: part.text });
+      if (part.text && part.thought !== true) {
+        const before = content.at(-1);
+        if (before?.type === 'text') content[content.length - 1] = { type: 'text', text: before.text + part.text };
+        else content.push({ type: 'text', text: part.text });
+      }
       content.push(...pictureIn(part));
       const fc = part.functionCall;
-      if (fc) content.push({ type: 'toolCall', id: `gemini_${content.length}`, name: fc.name, input: fc.args ?? {} });
+      if (fc) {
+        content.push({ type: 'toolCall', id: newCallId('gemini'), name: fc.name, input: fc.args ?? {} });
+        signatures.push(part.thoughtSignature);
+      }
     }
+    this.signatures.keep(model, content, signatures.some((s) => s !== undefined) ? signatures : undefined);
+    const blocked = data.promptFeedback?.blockReason !== undefined;
+    const stop = mapFinishReason(candidate?.finishReason ?? (blocked ? 'SAFETY' : null));
+    const usage = data.usageMetadata;
+    const thought = usage?.thoughtsTokenCount;
     return {
       model,
       content,
-      stopReason: mapFinishReason(candidate?.finishReason ?? (data.promptFeedback?.blockReason ? 'SAFETY' : null)),
+      // Gemini says `STOP` for a tool call too.
+      stopReason: stop === 'end' && content.some((b) => b.type === 'toolCall') ? 'toolCall' : stop,
       usage: {
-        inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-        outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
+        inputTokens: usage?.promptTokenCount ?? 0,
+        ...cacheUsage({ cached_tokens: usage?.cachedContentTokenCount }),
+        // Thinking is billed as output, and Gemini counts it apart.
+        outputTokens: (usage?.candidatesTokenCount ?? 0) + (thought ?? 0),
+        ...(thought !== undefined ? { reasoningTokens: thought } : {}),
       },
       raw: data,
     };
@@ -367,6 +423,9 @@ function mapFinishReason(reason: string | null | undefined): ChatResponse['stopR
     case 'IMAGE_PROHIBITED_CONTENT':
     case 'IMAGE_RECITATION':
       return 'refusal';
+    case 'MALFORMED_FUNCTION_CALL':
+    case 'UNEXPECTED_TOOL_CALL':
+      return 'error';
     case 'STOP':
     case null:
     case undefined:

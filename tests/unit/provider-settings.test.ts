@@ -129,7 +129,7 @@ describe('provider settings rows', () => {
         providers: {
           anthropic: { enabled: true },
           gemini: { enabled: true },
-          nim: { name: 'My server', enabled: true, baseUrl: 'https://example.test/v1' },
+          nim: { name: 'UAS', enabled: true, baseUrl: 'https://example.test/v1' },
         },
       }),
       { env: { ANTHROPIC_API_KEY: 'secret-a', OPENAI_API_KEY: 'secret-o' } }
@@ -137,7 +137,7 @@ describe('provider settings rows', () => {
     expect(rows.find((row) => row.id === 'anthropic')).toMatchObject({ credential: 'shell' });
     expect(rows.find((row) => row.id === 'openai')).toMatchObject({ credential: 'envFile' });
     expect(rows.find((row) => row.id === 'gemini')?.note).toContain('Needs a key');
-    expect(rows.find((row) => row.id === 'nim')?.name).toBe('My server');
+    expect(rows.find((row) => row.id === 'nim')?.name).toBe('UAS');
     expect(JSON.stringify(rows)).not.toContain('secret-a');
     expect(JSON.stringify(rows)).not.toContain('secret-o');
   });
@@ -168,6 +168,20 @@ describe('provider key migration and checks', () => {
       )
     ).toEqual(['glm-5.4']);
     expect(calls[0]?.url).toBe('https://api.z.ai/api/paas/v4/models');
+  });
+
+  it('the Add-model wizard says which server does not answer, and why', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uas-provider-setup-'));
+    dirs.push(dir);
+    const down = async (): Promise<Response> => {
+      throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 127.0.0.1:9') });
+    };
+    await expect(
+      discoverProviderModels(
+        { providerId: 'mine', baseUrl: 'http://127.0.0.1:9/v1' },
+        { configDir: dir, cwd: dir, fetch: down }
+      )
+    ).rejects.toThrow('No answer from 127.0.0.1:9. Check the endpoint. (connect ECONNREFUSED 127.0.0.1:9)');
   });
 
   it('moves legacy keys without overwriting a different env value', () => {

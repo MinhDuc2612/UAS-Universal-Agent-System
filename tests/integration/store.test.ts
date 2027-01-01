@@ -1,3 +1,4 @@
+import type { ServerResponse } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import {
   cpSync,
@@ -15,11 +16,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { holdOpen } from '../hold-open.js';
 import { currentCatalog, loadCatalog, shippedCatalog, type Catalog } from '../../src/ecosystem/store/catalog.js';
 import { detect, layout } from '../../src/ecosystem/store/detect.js';
 import { Store, StoreError, type AddPlan } from '../../src/ecosystem/store/index.js';
 import { fetchRepo, parseSource } from '../../src/ecosystem/store/source.js';
 import { loadConfig, readGlobalConfig, updateGlobalConfig } from '../../src/infrastructure/config/index.js';
+import { storeRoute } from '../../src/interop/api/store.js';
 import { UasApiServer } from '../../src/interop/api/server.js';
 import { createRuntime, type UasRuntime } from '../../src/runtime/factory.js';
 import { createStorage } from '../../src/runtime/storage/index.js';
@@ -627,6 +630,28 @@ describe('unsafe sources', () => {
   });
 });
 
+it.runIf(process.platform === 'win32')('removes an item while another program holds one of its files', async () => {
+  const item = await store.add((await card(join(FORMATS, 'uas-layout'))).token);
+  expect(await skillIds()).toContain('uas-layout/skill/plan-it');
+  const files = readdirSync(join(home, 'capabilities', item.id), { recursive: true, encoding: 'utf8' });
+  const letGo = await holdOpen(
+    join(
+      home,
+      'capabilities',
+      item.id,
+      files.find((f) => f.endsWith('SKILL.md'))!
+    )
+  );
+  try {
+    await store.remove(item.id);
+    expect(store.installed()).toEqual([]);
+    expect(await skillIds()).toEqual([]);
+  } finally {
+    await letGo();
+  }
+  expect((await store.add((await card(join(FORMATS, 'uas-layout'))).token)).id).toBe(item.id);
+});
+
 it('works over the API: card, add, switch, update, remove, with plain errors and admin-only writes', async () => {
   const server = new UasApiServer({ runtime, configDir: home, apiKey: 'local-test' });
   const base = `${server.baseUrl(await server.listen())}/api/v1/store/`;
@@ -666,6 +691,15 @@ it('works over the API: card, add, switch, update, remove, with plain errors and
     });
   } finally {
     await server.close();
+  }
+});
+
+it('a folder of the server is for its owner only, also with quotes around it', async () => {
+  const folder = join(FORMATS, 'uas-layout');
+  for (const input of [folder, `"${folder}"`, `plugin@"${folder}"`]) {
+    const body = () => Promise.resolve({ input, dryRun: true });
+    const reply = await storeRoute('POST', '/api/v1/store/add', store, home, false, body, {} as ServerResponse);
+    expect(reply, input).toMatchObject({ status: 403 });
   }
 });
 

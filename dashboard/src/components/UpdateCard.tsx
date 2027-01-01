@@ -76,7 +76,7 @@ export function UpdateCard({ disabled }: { readonly disabled: boolean }) {
             <a className="btn primary" href={found.url} target="_blank" rel="noreferrer">
               {t('update.download')}
             </a>
-          ) : found?.commit !== undefined && found.blocked === undefined ? (
+          ) : found !== undefined && found.changes > 0 && found.blocked === undefined ? (
             <button className="btn primary" disabled={disabled || busy} onClick={() => void act(api.updateStart)}>
               {t('update.now')}
             </button>

@@ -28,13 +28,21 @@ import {
   defaultFetch,
   inlineImage,
   pictureJob,
+  oneResultEach,
   readJson,
   saysPictures,
   sseFrames,
   toProviderError,
   toProviderErrorFromUnknown,
   type FetchFn,
+  brokenOff,
   callSignal,
+  errorInAnswer,
+  newCallId,
+  streamSignal,
+  TurnMemory,
+  cacheUsage,
+  type CacheDetails,
   DEFAULT_TIMEOUT_MS,
   withoutPicture,
 } from './http.js';
@@ -80,6 +88,7 @@ interface OpenAIMessage {
   role: string;
   content: string | OpenAIContentPart[] | null;
   reasoning_content?: string;
+  reasoning?: string;
   tool_calls?: OpenAIToolCall[];
   tool_call_id?: string;
   /** Pictures the model made (OpenRouter and gateways like it). */
@@ -124,15 +133,14 @@ function argsText(args: unknown): string {
   if (typeof args === 'string') return args;
   return args === undefined || args === null ? '' : JSON.stringify(args);
 }
-/** Most reasoning texts kept for echoing back (spec §2.2). */
-const REASONING_LIMIT = 500;
-
-/** The key an assistant turn is known by: its first tool-call id, else its text. */
-function reasoningKey(blocks: readonly ContentBlock[]): string | undefined {
-  const call = blocks.find((b) => b.type === 'toolCall');
-  if (call?.type === 'toolCall') return `tool:${call.id}`;
-  const text = blocks.map((b) => (b.type === 'text' ? b.text : '')).join('');
-  return text === '' ? undefined : `text:${text}`;
+/** The thinking in an answer and the field it came in: OpenRouter, Groq and new vLLM name it `reasoning`. */
+type Thinking = { readonly field: 'reasoning_content' | 'reasoning'; readonly text: string };
+function thinkingIn(from: { reasoning_content?: unknown; reasoning?: unknown }): Thinking | undefined {
+  for (const field of ['reasoning_content', 'reasoning'] as const) {
+    const text = from[field];
+    if (typeof text === 'string' && text !== '') return { field, text };
+  }
+  return undefined;
 }
 
 /** Mistral wants ids of 9 letters/digits; any other id maps to one, the same on every turn. */
@@ -146,27 +154,39 @@ interface OpenAIChatResponse {
   choices: Array<{
     message: OpenAIMessage;
     finish_reason: string | null;
+    error?: unknown;
   }>;
-  usage?: { prompt_tokens: number; completion_tokens: number; cost?: unknown };
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    completion_tokens_details?: { reasoning_tokens?: number } | null;
+    prompt_tokens_details?: CacheDetails | null;
+    cost?: unknown;
+  };
 }
 
 interface OpenAIStreamChunk {
+  error?: unknown;
   id: string;
   model: string;
   choices?: Array<{
     delta: {
       reasoning_content?: string;
+      reasoning?: string;
       images?: unknown;
       role?: string;
       content?: string;
-      tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: unknown } }>;
+      tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: unknown } }>;
     };
     finish_reason: string | null;
+    error?: unknown;
   }>;
   usage?: {
     prompt_tokens?: number;
     completion_tokens?: number;
     completion_tokens_details?: { reasoning_tokens?: number } | null;
+    prompt_tokens_details?: CacheDetails | null;
+    cost?: unknown;
   } | null;
 }
 
@@ -185,12 +205,10 @@ export class OpenAIAdapter implements ProviderAdapter {
   private streamUsage: boolean;
   private readonly strictToolCalls: boolean;
   /**
-   * Thinking models (Kimi, DeepSeek, MiniMax) want their `reasoning_content` back on the assistant
-   * turn before tool results. Only text the server sent is kept and echoed; it is never logged.
-   * ponytail: in memory, at most REASONING_LIMIT entries, lost on restart or settings reload (spec R4);
-   * upgrade path: a `reasoning` block in the SDK `ContentBlock` type.
+   * Thinking models (Kimi, DeepSeek, MiniMax) want their thinking back on the assistant
+   * turn before tool results, in the field it came in. Only text the server sent is kept and echoed; it is never logged.
    */
-  private readonly reasoning = new Map<string, string>();
+  private readonly reasoning = new TurnMemory<Thinking>('openai');
 
   listError: unknown;
   /** Offline cache of discovered models (lets listModels work without network). */
@@ -299,10 +317,7 @@ export class OpenAIAdapter implements ProviderAdapter {
         request.signal
       );
       if (chat.ok) {
-        const data = chat.json as OpenAIChatResponse;
-        const response = this.toResponse(request.model, data);
-        const cost = data.usage?.cost;
-        return typeof cost === 'number' ? { ...response, usage: { ...response.usage, costUsd: cost } } : response;
+        return this.toResponse(request.model, chat.json as OpenAIChatResponse);
       }
       answer = withoutPicture(request.model, chat.status, chat.error);
       if (answer.stopReason === 'refusal') break;
@@ -341,6 +356,7 @@ export class OpenAIAdapter implements ProviderAdapter {
   }
 
   async *chatStream(request: ChatRequest): AsyncGenerator<StreamEvent> {
+    const { signal, alive, end } = streamSignal(request.signal, this.timeoutMs);
     let res: Response;
     for (;;) {
       try {
@@ -348,7 +364,7 @@ export class OpenAIAdapter implements ProviderAdapter {
           method: 'POST',
           headers: this.headers(),
           body: JSON.stringify(this.buildBody(request, true)),
-          signal: callSignal(request.signal, this.timeoutMs),
+          signal,
         });
       } catch (err) {
         yield { type: 'error', error: toProviderErrorFromUnknown(err) };
@@ -364,24 +380,41 @@ export class OpenAIAdapter implements ProviderAdapter {
       yield { type: 'error', error };
       return;
     }
+    if (res.headers.get('content-type')?.includes('application/json')) {
+      // A server that cannot stream sends the whole answer at once.
+      end();
+      try {
+        const response = this.toResponse(request.model, await readJson<OpenAIChatResponse>(res));
+        for (const b of response.content) if (b.type === 'text') yield { type: 'textDelta', text: b.text };
+        yield { type: 'done', response };
+      } catch (err) {
+        yield { type: 'error', error: toProviderErrorFromUnknown(err) };
+      }
+      return;
+    }
     if (res.body === null) {
       yield { type: 'error', error: { code: 'unknown', message: 'Empty stream body', retryable: false } };
       return;
     }
 
     let text = '';
-    let reasoning = '';
-    let stopReason: ChatResponse['stopReason'] = 'end';
+    let reasoning: Thinking | undefined;
+    let stopReason: ChatResponse['stopReason'] | undefined;
+    let complete = false;
     const toolCalls = new Map<number, { id: UasId; name: string; json: string }>();
     const pictures: ContentBlock[] = [];
-    const usage: { inputTokens: number; outputTokens: number; reasoningTokens?: number } = {
+    const usage: { inputTokens: number; outputTokens: number; reasoningTokens?: number; costUsd?: number } = {
       inputTokens: 0,
       outputTokens: 0,
     };
 
     try {
       for await (const frame of sseFrames(res.body)) {
-        if (frame.data === '[DONE]') break;
+        alive();
+        if (frame.data === '[DONE]') {
+          complete = true;
+          break;
+        }
         let chunk: OpenAIStreamChunk;
         try {
           chunk = JSON.parse(frame.data) as OpenAIStreamChunk;
@@ -391,15 +424,23 @@ export class OpenAIAdapter implements ProviderAdapter {
         if (chunk.usage) {
           usage.inputTokens = chunk.usage.prompt_tokens ?? 0;
           usage.outputTokens = chunk.usage.completion_tokens ?? 0;
+          Object.assign(usage, cacheUsage(chunk.usage.prompt_tokens_details));
           const thought = chunk.usage.completion_tokens_details?.reasoning_tokens;
           if (typeof thought === 'number') usage.reasoningTokens = thought;
+          if (typeof chunk.usage.cost === 'number') usage.costUsd = chunk.usage.cost;
         }
         const choice = chunk.choices?.[0];
+        const failed = chunk.error ?? choice?.error ?? (choice?.finish_reason === 'error' ? 'it failed' : undefined);
+        if (failed !== undefined && failed !== null) {
+          yield { type: 'error', error: errorInAnswer(failed) };
+          return;
+        }
         if (!choice) continue;
-        const delta = choice.delta;
-        if (typeof delta.reasoning_content === 'string' && delta.reasoning_content !== '') {
-          reasoning += delta.reasoning_content;
-          yield { type: 'thinkingDelta', text: delta.reasoning_content };
+        const delta = choice.delta ?? {};
+        const thought = thinkingIn(delta);
+        if (thought !== undefined) {
+          reasoning = { field: thought.field, text: (reasoning?.text ?? '') + thought.text };
+          yield { type: 'thinkingDelta', text: thought.text };
         }
 
         if (delta.content) {
@@ -408,11 +449,15 @@ export class OpenAIAdapter implements ProviderAdapter {
         }
         pictures.push(...picturesIn(delta.images));
         for (const tc of delta.tool_calls ?? []) {
-          const entry = toolCalls.get(tc.index) ?? { id: '', name: '', json: '' };
+          // Without an index, a new id starts a new call, and a piece without an id goes on with the last one.
+          const last = toolCalls.size - 1;
+          const index = tc.index ?? (tc.id && tc.id !== toolCalls.get(last)?.id ? last + 1 : Math.max(last, 0));
+          const entry = toolCalls.get(index) ?? { id: '', name: '', json: '' };
           if (tc.id) entry.id = tc.id;
           if (tc.function?.name) {
             if (entry.name === '') {
               entry.name = tc.function.name;
+              entry.id ||= newCallId('call');
               yield { type: 'toolCallStart', id: entry.id, name: entry.name };
             }
           }
@@ -422,12 +467,18 @@ export class OpenAIAdapter implements ProviderAdapter {
             yield { type: 'toolCallDelta', id: entry.id, inputJsonDelta: args };
           }
 
-          toolCalls.set(tc.index, entry);
+          toolCalls.set(index, entry);
         }
         if (choice.finish_reason) stopReason = mapFinishReason(choice.finish_reason);
       }
     } catch (err) {
       yield { type: 'error', error: toProviderErrorFromUnknown(err) };
+      return;
+    } finally {
+      end();
+    }
+    if (stopReason === undefined && !complete) {
+      yield { type: 'error', error: brokenOff() };
       return;
     }
 
@@ -437,18 +488,11 @@ export class OpenAIAdapter implements ProviderAdapter {
     for (const tc of toolCalls.values()) {
       content.push({ type: 'toolCall', id: tc.id, name: tc.name, input: safeParse(tc.json) });
     }
-    this.remember(content, reasoning);
-    yield { type: 'done', response: { model: request.model, content, stopReason, usage, raw: { id: 'stream' } } };
-  }
-
-  /** Keep the reasoning the server sent for this answer, oldest out first. */
-  private remember(content: readonly ContentBlock[], reasoning: string): void {
-    const key = reasoningKey(content);
-    if (key === undefined) return;
-    this.reasoning.delete(key);
-    if (reasoning === '') return;
-    this.reasoning.set(key, reasoning);
-    if (this.reasoning.size > REASONING_LIMIT) this.reasoning.delete(this.reasoning.keys().next().value!);
+    this.reasoning.keep(request.model, content, reasoning);
+    yield {
+      type: 'done',
+      response: { model: request.model, content, stopReason: stopReason ?? 'end', usage, raw: { id: 'stream' } },
+    };
   }
 
   private headers(): Record<string, string> {
@@ -462,11 +506,14 @@ export class OpenAIAdapter implements ProviderAdapter {
   private buildBody(request: ChatRequest, stream: boolean): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: this.resolvedModel(request.model),
-      messages: joinUsers(request.messages).map((m) => this.toOpenAIMessage(m)),
+      messages: oneResultEach(joinUsers(request.messages)).map((m) => this.toOpenAIMessage(m, request.model)),
       stream,
     };
     if (stream && this.streamUsage) body.stream_options = { include_usage: true };
-    if (request.maxTokens !== undefined) body.max_tokens = request.maxTokens;
+    // OpenAI's thinking models refuse `max_tokens`.
+    if (request.maxTokens !== undefined)
+      body[/^(o\d|gpt-[5-9])/i.test(String(body['model'])) ? 'max_completion_tokens' : 'max_tokens'] =
+        request.maxTokens;
     if (request.temperature !== undefined) body.temperature = request.temperature;
     if (request.stopSequences && request.stopSequences.length > 0) body.stop = request.stopSequences;
     if (request.effort === 'off' || request.effort === 'on') {
@@ -483,7 +530,7 @@ export class OpenAIAdapter implements ProviderAdapter {
     return body;
   }
 
-  private toOpenAIMessage(message: ChatMessage): OpenAIMessage {
+  private toOpenAIMessage(message: ChatMessage, model: UasId): OpenAIMessage {
     if (message.role === 'assistant') {
       const toolCalls: OpenAIToolCall[] = [];
       const parts: OpenAIContentPart[] = [];
@@ -502,9 +549,8 @@ export class OpenAIAdapter implements ProviderAdapter {
         content: text !== '' ? text : this.strictToolCalls && toolCalls.length > 0 ? null : '',
       };
       if (toolCalls.length > 0) out.tool_calls = toolCalls;
-      const key = reasoningKey(message.content);
-      const reasoning = key === undefined ? undefined : this.reasoning.get(key);
-      if (reasoning !== undefined) out.reasoning_content = reasoning;
+      const reasoning = this.reasoning.of(model, message);
+      if (reasoning !== undefined) out[reasoning.field] = reasoning.text;
       return out;
     }
     if (message.role === 'tool') {
@@ -537,12 +583,10 @@ export class OpenAIAdapter implements ProviderAdapter {
   private toResponse(model: UasId, data: OpenAIChatResponse): ChatResponse {
     // Some servers (LM Studio) answer a wrong path with HTTP 200 and `{ error }`.
     if (!Array.isArray(data.choices)) {
-      const detail = (data as { error?: unknown }).error ?? data;
-      throw toProviderErrorFromUnknown(
-        new Error(`The model server sent no answer: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`)
-      );
+      throw errorInAnswer((data as { error?: unknown }).error ?? data);
     }
     const choice = data.choices[0];
+    if (choice?.finish_reason === 'error' || choice?.error) throw errorInAnswer(choice.error ?? 'it failed');
     const message = choice?.message;
     const content: ContentBlock[] = [];
     if (message) {
@@ -553,18 +597,25 @@ export class OpenAIAdapter implements ProviderAdapter {
       for (const tc of message.tool_calls ?? []) {
         content.push({
           type: 'toolCall',
-          id: tc.id,
+          id: tc.id || newCallId('call'),
           name: tc.function.name,
           input: safeParse(argsText(tc.function.arguments)),
         });
       }
-      this.remember(content, typeof message.reasoning_content === 'string' ? message.reasoning_content : '');
+      this.reasoning.keep(model, content, thinkingIn(message));
     }
+    const thought = data.usage?.completion_tokens_details?.reasoning_tokens;
     return {
       model,
       content,
       stopReason: mapFinishReason(choice?.finish_reason ?? null),
-      usage: { inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 },
+      usage: {
+        inputTokens: data.usage?.prompt_tokens ?? 0,
+        outputTokens: data.usage?.completion_tokens ?? 0,
+        ...cacheUsage(data.usage?.prompt_tokens_details),
+        ...(typeof thought === 'number' ? { reasoningTokens: thought } : {}),
+        ...(typeof data.usage?.cost === 'number' ? { costUsd: data.usage.cost } : {}),
+      },
       raw: data,
     };
   }

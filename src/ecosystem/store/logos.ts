@@ -5,10 +5,11 @@
  */
 import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns';
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { get } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { join } from 'node:path';
+import { renameSync } from '../../infrastructure/files.js';
 
 const MAX_BYTES = 512 * 1024;
 const ALL_MS = 10_000;

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 
 const [address, pictures, again] = process.argv.slice(2);
-const FILE = 'ghi chú của tôi.txt';
+const FILE = 'ghi chú của bố.txt';
 const TEXT = 'Xin chào từ Windows\n';
 const LONG = 'sleep 4321';
 
@@ -110,12 +110,12 @@ try {
     await page.getByLabel('Make the first added model my default').check();
     await look('add-model');
     await button('Add models').click();
-    await page.getByText('Saved 1 models for').waitFor();
+    await page.getByText('Models saved for').waitFor();
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Chat', exact: true }).click();
 
     await box.waitFor();
-    await send('xin chào bạn');
-    await log.getByText('ECHO xin chào bạn').waitFor();
+    await send('xin chào bố');
+    await log.getByText('ECHO xin chào bố').waitFor();
     assert.equal(await page.getByText('No provider is on.').count(), 0);
     await look('chat');
 
@@ -125,8 +125,8 @@ try {
     assert(!existsSync(file), 'UAS wrote before the yes');
     await look('ask-file');
     await button('Allow').click();
-    await until('no file', () => existsSync(file));
-    assert.equal(readFileSync(file, 'utf8'), TEXT);
+    // Created first and written a moment later: wait for the text, not for the file.
+    await until('no text in the file', () => existsSync(file) && readFileSync(file, 'utf8') === TEXT);
 
     await send('read the note');
     await button('Allow').click();
@@ -153,13 +153,14 @@ try {
     await box.waitFor();
     await page
       .getByRole('region', { name: 'Recents' })
-      .getByRole('button', { name: /xin chào bạn/ })
+      .getByRole('button', { name: /xin chào bố/ })
       .first()
       .click();
     await log.getByText('ECHO still there?').waitFor();
     await look('old-chat');
-    await send('hello again');
-    await log.getByText('ECHO hello again').waitFor();
+    const words = `hello again ${Date.now()}`; // try.ps1 comes here more than once
+    await send(words);
+    await log.getByText(`ECHO ${words}`).waitFor();
   }
 
   const nav = page.getByRole('navigation', { name: 'Primary' });
@@ -174,6 +175,13 @@ try {
       0,
       `${name}: ${await page.getByRole('alert').allTextContents()}`
     );
+  }
+  if (!again) {
+    // The update that follows comes while a command still runs.
+    await nav.getByRole('button', { name: 'Chat', exact: true }).click();
+    await send('work long');
+    await button('Allow').click();
+    await until('the long command does not run', running);
   }
   assert.deepEqual(wrong, []);
   console.log('all good');

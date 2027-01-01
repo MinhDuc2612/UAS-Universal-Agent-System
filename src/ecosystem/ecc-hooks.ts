@@ -24,10 +24,11 @@
  * environment is minimal: no API keys or tokens are passed through.
  */
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import type { Capability } from './adapters/interface.js';
 import { HookBlockedError, type HookEvent, type HooksEngine } from '../infrastructure/hooks/index.js';
 import type { ToolHookData } from '../infrastructure/hooks/hooked-executor.js';
-import { posixShell } from '../security/programs.js';
+import { endOnWindows, heard, posixShell, workFolder } from '../security/programs.js';
 import { minimalEnv } from '../security/sandbox.js';
 
 /** UAS built-in tool → its Claude Code name (what ECC matchers are written against). */
@@ -76,20 +77,37 @@ export type HookCommandRunner = (
 /** Default runner: `sh -c <command>` with a hard timeout. */
 export const shellHookRunner: HookCommandRunner = (command, { stdin, timeoutMs, env, cwd }) =>
   new Promise((resolve) => {
-    const child = spawn(process.platform === 'win32' ? posixShell() : 'sh', ['-c', command], {
-      cwd,
-      env,
-      timeout: timeoutMs,
+    const windows = process.platform === 'win32';
+    const mark = randomUUID();
+    const child = spawn(windows ? posixShell() : 'sh', ['-c', command], {
+      cwd: workFolder(cwd),
+      env: windows ? { ...env, UAS_RUN: mark } : env,
+      detached: !windows, // its own group: the time limit also ends what the hook started
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    const timer = setTimeout(() => {
+      if (child.pid === undefined) return;
+      try {
+        if (windows) endOnWindows(child.pid, mark);
+        else process.kill(-child.pid, 'SIGTERM');
+      } catch {
+        // It is gone already.
+      }
+    }, timeoutMs);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d: Buffer) => (stdout += d.toString()));
     child.stderr.on('data', (d: Buffer) => (stderr += d.toString()));
-    child.on('error', (err) => resolve({ exitCode: 1, stdout, stderr: stderr + String(err) }));
-    child.on('close', (code) => resolve({ exitCode: code ?? 1, stdout, stderr }));
-    child.stdin.on('error', () => undefined); // a hook that exits without reading stdin
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ exitCode: 1, stdout, stderr: stderr + String(err) });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ exitCode: code ?? 1, stdout, stderr });
+    });
+    heard(child); // also a hook that exits without reading stdin
     child.stdin.end(stdin);
   });
 

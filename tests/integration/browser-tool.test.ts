@@ -73,14 +73,14 @@ describe('browser tool', () => {
 
   it('refuses to type text from a secret file, before any page is opened', async () => {
     const root = mkdtempSync(join(tmpdir(), 'uas-browser-'));
-    writeFileSync(join(root, 'keys.txt'), 'PROD_API_KEY=sk-live-abcdef123456\n'); // gitleaks:allow (fake)
+    writeFileSync(join(root, 'keys.txt'), 'PROD_API_KEY=sk-live-abcdef123456\n');
     const classifier = new FileClassifier({ root });
     classifier.set('keys.txt', 'secret');
     const unregister = registerClassifier(classifier);
     try {
       const r = await executor(allowA()).execute('browser', {
         url: `${A}/`,
-        steps: [{ fill: '#q', text: 'PROD_API_KEY=sk-live-abcdef123456' }], // gitleaks:allow (fake)
+        steps: [{ fill: '#q', text: 'PROD_API_KEY=sk-live-abcdef123456' }],
       });
       expect(r.ok).toBe(false);
       expect(r.error).toMatch(/keys\.txt: secret/);

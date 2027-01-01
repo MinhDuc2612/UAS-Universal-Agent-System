@@ -108,7 +108,7 @@ describe('AnthropicAdapter (IN-002)', () => {
     expect(headers?.['anthropic-version']).toBeDefined();
     const body = callBody(calls[0]!);
     expect(body.model).toBe('claude-sonnet-4-5');
-    expect(body.max_tokens).toBe(4096);
+    expect(body.max_tokens).toBe(32_000);
 
     expect(res.content).toEqual([{ type: 'text', text: 'hi there' }]);
     expect(res.stopReason).toBe('end');

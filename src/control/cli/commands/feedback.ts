@@ -7,7 +7,7 @@
 import { flagBool } from '../index.js';
 import type { Command, ParsedArgs, CliContext } from '../index.js';
 
-const ISSUES = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues/new';
+const ISSUES = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System/issues/new';
 
 const LINKS = {
   problem: `${ISSUES}?labels=bug`,

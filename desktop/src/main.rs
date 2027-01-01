@@ -670,7 +670,15 @@ fn own_quit(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First of all plugins. A second click on the icon shows the UAS that runs: two would share one service, and
+    // closing one would stop the other.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        let app = app.clone();
+        std::thread::spawn(move || show_main(&app, None));
+    }));
+    let app = builder
         .manage(Mutex::new(Desk::default()))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -763,7 +771,7 @@ fn main() {
             label,
             event: WindowEvent::Focused(true),
             ..
-        } if label == "notch" && desk(app).away => {
+        } if cfg!(target_os = "macos") && label == "notch" && desk(app).away => {
             if let Some(main) = app.get_webview_window("main") {
                 let _ = main.hide();
             }

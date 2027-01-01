@@ -5,7 +5,7 @@
 import { message } from '../messages/index.js';
 
 type Line = readonly [command: string, key: string];
-export const GUIDES = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System/blob/main/docs/guides';
+export const GUIDES = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System/blob/main/docs/guides';
 
 interface Topic {
   readonly title: string;

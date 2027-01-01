@@ -29,12 +29,16 @@ import {
   toProviderError,
   toProviderErrorFromUnknown,
   type FetchFn,
+  brokenOff,
   callSignal,
+  streamSignal,
+  TurnMemory,
   DEFAULT_TIMEOUT_MS,
 } from './http.js';
 import { detectProfile, knownModels } from './capabilities.js';
 import { effortsFor, type Efforts } from './effort.js';
 import { EFFORT } from './interface.js';
+import { safeParse } from './openai.js';
 import { ApiKeyAuth, NoAuth, type ProviderAuth } from './auth.js';
 
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -119,6 +123,8 @@ interface AnthropicTool {
 interface AnthropicContentBlock {
   type: string;
   text?: string;
+  thinking?: string;
+  signature?: string;
   id?: string;
   name?: string;
   input?: unknown;
@@ -147,7 +153,7 @@ interface AnthropicStreamEvent {
   type: string;
   index?: number;
   content_block?: AnthropicContentBlock;
-  delta?: { type: string; text?: string; partial_json?: string };
+  delta?: { type: string; text?: string; partial_json?: string; thinking?: string; signature?: string };
   message?: AnthropicResponse;
   error?: { type: string; message: string };
 }
@@ -159,6 +165,7 @@ export class AnthropicAdapter implements ProviderAdapter {
   private readonly baseUrl: string;
   private readonly fetch: FetchFn;
   private readonly timeoutMs: number;
+  private readonly thoughtful = new TurnMemory<AnthropicContentBlock[]>('anthropic');
   /** Offline cache of discovered models (lets listModels work without network). */
   private modelCache: readonly ModelInfo[] = knownModels('anthropic', KNOWN_ANTHROPIC_MODELS);
 
@@ -225,6 +232,7 @@ export class AnthropicAdapter implements ProviderAdapter {
   }
 
   async *chatStream(request: ChatRequest): AsyncGenerator<StreamEvent> {
+    const { signal, alive, end } = streamSignal(request.signal, this.timeoutMs);
     const body = { ...this.buildBody(request), stream: true };
     let res: Response;
     try {
@@ -232,7 +240,7 @@ export class AnthropicAdapter implements ProviderAdapter {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify(body),
-        signal: callSignal(request.signal, this.timeoutMs),
+        signal,
       });
     } catch (err) {
       yield { type: 'error', error: toProviderErrorFromUnknown(err) };
@@ -248,75 +256,96 @@ export class AnthropicAdapter implements ProviderAdapter {
     }
 
     // Accumulate the response from SSE deltas.
-    let text = '';
-    let stopReason: ChatResponse['stopReason'] = 'end';
-    const toolCalls: ContentBlock[] = [];
-    const partialTools = new Map<number, { id: UasId; name: string; json: string }>();
+    let stopReason: ChatResponse['stopReason'] | undefined;
+    const blocks = new Map<number, AnthropicContentBlock>();
+    const json = new Map<number, string>();
     let usage = toUsage({});
 
-    for await (const frame of sseFrames(res.body)) {
-      let ev: AnthropicStreamEvent;
-      try {
-        ev = JSON.parse(frame.data) as AnthropicStreamEvent;
-      } catch {
-        continue;
-      }
-      switch (ev.type) {
-        case 'content_block_start': {
-          const block = ev.content_block;
-          if (block?.type === 'tool_use' && ev.index !== undefined) {
-            partialTools.set(ev.index, { id: block.id ?? '', name: block.name ?? '', json: '' });
-            yield { type: 'toolCallStart', id: block.id ?? '', name: block.name ?? '' };
-          }
-          break;
+    try {
+      for await (const frame of sseFrames(res.body)) {
+        alive();
+        let ev: AnthropicStreamEvent;
+        try {
+          ev = JSON.parse(frame.data) as AnthropicStreamEvent;
+        } catch {
+          continue;
         }
-        case 'content_block_delta': {
-          const delta = ev.delta;
-          if (delta?.type === 'text_delta' && delta.text) {
-            text += delta.text;
-            yield { type: 'textDelta', text: delta.text };
-          } else if (delta?.type === 'input_json_delta' && delta.partial_json && ev.index !== undefined) {
-            const partial = partialTools.get(ev.index);
-            if (partial) {
-              partial.json += delta.partial_json;
-              yield { type: 'toolCallDelta', id: partial.id, inputJsonDelta: delta.partial_json };
+        const index = ev.index ?? 0;
+        switch (ev.type) {
+          case 'content_block_start': {
+            const block = ev.content_block;
+            if (block === undefined) break;
+            blocks.set(index, { ...block });
+            if (block.type === 'tool_use') yield { type: 'toolCallStart', id: block.id ?? '', name: block.name ?? '' };
+            break;
+          }
+          case 'content_block_delta': {
+            const delta = ev.delta;
+            const block = blocks.get(index) ?? { type: 'text' };
+            blocks.set(index, block);
+            if (delta?.type === 'text_delta' && delta.text) {
+              block.text = (block.text ?? '') + delta.text;
+              yield { type: 'textDelta', text: delta.text };
+            } else if (delta?.type === 'thinking_delta' && delta.thinking) {
+              block.thinking = (block.thinking ?? '') + delta.thinking;
+              yield { type: 'thinkingDelta', text: delta.thinking };
+            } else if (delta?.type === 'signature_delta' && delta.signature) {
+              block.signature = delta.signature;
+            } else if (delta?.type === 'input_json_delta' && delta.partial_json) {
+              json.set(index, (json.get(index) ?? '') + delta.partial_json);
+              yield { type: 'toolCallDelta', id: block.id ?? '', inputJsonDelta: delta.partial_json };
             }
+            break;
           }
-          break;
+          case 'message_delta': {
+            const delta = ev.delta as { stop_reason?: string | null } | undefined;
+            if (delta?.stop_reason) stopReason = mapStopReason(delta.stop_reason);
+            const u = ev.message?.usage ?? (ev as { usage?: { output_tokens?: number } }).usage;
+            if (u?.output_tokens !== undefined) usage.outputTokens = u.output_tokens;
+            break;
+          }
+          case 'message_start': {
+            const u = ev.message?.usage;
+            if (u) usage = toUsage(u);
+            break;
+          }
+          case 'error': {
+            yield {
+              type: 'error',
+              error: { code: 'server', message: ev.error?.message ?? 'stream error', retryable: true },
+            };
+            return;
+          }
+          case 'message_stop':
+            stopReason ??= 'end';
+            break;
+          default:
+            break;
         }
-        case 'message_delta': {
-          const delta = ev.delta as { stop_reason?: string | null } | undefined;
-          if (delta?.stop_reason) stopReason = mapStopReason(delta.stop_reason);
-          const u = ev.message?.usage ?? (ev as { usage?: { output_tokens?: number } }).usage;
-          if (u?.output_tokens !== undefined) usage.outputTokens = u.output_tokens;
-          break;
-        }
-        case 'message_start': {
-          const u = ev.message?.usage;
-          if (u) usage = toUsage(u);
-          break;
-        }
-        case 'error': {
-          yield {
-            type: 'error',
-            error: { code: 'server', message: ev.error?.message ?? 'stream error', retryable: true },
-          };
-          return;
-        }
-        default:
-          break;
       }
+    } catch (err) {
+      yield { type: 'error', error: toProviderErrorFromUnknown(err) };
+      return;
+    } finally {
+      end();
+    }
+    if (stopReason === undefined) {
+      yield { type: 'error', error: brokenOff() };
+      return;
     }
 
-    for (const partial of partialTools.values()) {
-      toolCalls.push({ type: 'toolCall', id: partial.id, name: partial.name, input: safeParse(partial.json) });
-    }
-    const content: ContentBlock[] = [];
-    if (text.length > 0) content.push({ type: 'text', text });
-    content.push(...toolCalls);
+    const sent = [...blocks].map(([index, b]) =>
+      b.type === 'tool_use' ? { ...b, input: safeParse(json.get(index) ?? '') } : b
+    );
     yield {
       type: 'done',
-      response: { model: request.model, content, stopReason, usage, raw: { id: 'stream' } },
+      response: {
+        model: request.model,
+        content: this.contentOf(request.model, sent),
+        stopReason,
+        usage,
+        raw: { id: 'stream' },
+      },
     };
   }
 
@@ -331,11 +360,15 @@ export class AnthropicAdapter implements ProviderAdapter {
   private buildBody(request: ChatRequest): Record<string, unknown> {
     // Anthropic takes the system prompt as a top-level field, not a message.
     const systemMessages = request.messages.filter((m) => m.role === 'system');
-    const messages = request.messages.filter((m) => m.role !== 'system').map((m) => this.toAnthropicMessage(m));
+    const messages = request.messages
+      .filter((m) => m.role !== 'system')
+      .map((m) => this.toAnthropicMessage(m, request.model))
+      // Claude refuses an empty message, and one empty answer would then block the whole chat.
+      .filter((m) => m.content.length > 0);
     const body: Record<string, unknown> = {
       model: request.model,
       messages,
-      max_tokens: request.maxTokens ?? 4096,
+      max_tokens: request.maxTokens ?? maxOutput(request.model),
     };
     const systemText = systemMessages
       .flatMap((m) => m.content)
@@ -363,7 +396,7 @@ export class AnthropicAdapter implements ProviderAdapter {
     return body;
   }
 
-  private toAnthropicMessage(message: ChatMessage): AnthropicMessage {
+  private toAnthropicMessage(message: ChatMessage, model: UasId): AnthropicMessage {
     if (message.role === 'tool') {
       const blocks: AnthropicContentBlock[] = message.content.map((b) =>
         b.type === 'toolResult'
@@ -378,11 +411,16 @@ export class AnthropicAdapter implements ProviderAdapter {
       return { role: 'user', content: blocks };
     }
     if (message.role === 'assistant') {
-      const blocks: AnthropicContentBlock[] = message.content.map((b) =>
-        b.type === 'toolCall'
-          ? { type: 'tool_use', id: b.id, name: b.name, input: b.input }
-          : { type: 'text', text: b.type === 'text' ? b.text : JSON.stringify(b) }
-      );
+      // With thinking, Claude wants the whole turn back as it was.
+      const blocks: AnthropicContentBlock[] =
+        this.thoughtful.of(model, message) ??
+        message.content
+          .filter((b) => b.type !== 'text' || b.text.trim() !== '')
+          .map((b) =>
+            b.type === 'toolCall'
+              ? { type: 'tool_use', id: b.id, name: b.name, input: b.input }
+              : { type: 'text', text: b.type === 'text' ? b.text : JSON.stringify(b) }
+          );
       return { role: 'assistant', content: blocks };
     }
     // user
@@ -398,20 +436,36 @@ export class AnthropicAdapter implements ProviderAdapter {
     return { role: 'user', content: blocks };
   }
 
+  /** What UAS shows of an answer. Its thinking is kept aside, to send it back. */
+  private contentOf(model: UasId, sent: readonly AnthropicContentBlock[]): ContentBlock[] {
+    const content = sent.flatMap((b): ContentBlock[] => {
+      if (b.type === 'tool_use')
+        return [
+          { type: 'toolCall', id: b.id ?? '', name: b.name ?? '', input: (b.input ?? {}) as Record<string, unknown> },
+        ];
+      return b.type === 'text' && b.text ? [{ type: 'text', text: b.text }] : [];
+    });
+    const thought = sent.some((b) => b.type === 'thinking' || b.type === 'redacted_thinking');
+    const whole = sent.filter((b) => b.type !== 'text' || (b.text ?? '').trim() !== '');
+    this.thoughtful.keep(model, content, thought ? whole : undefined);
+    return content;
+  }
+
   private toResponse(model: UasId, data: AnthropicResponse): ChatResponse {
-    const content: ContentBlock[] = data.content.map((b) =>
-      b.type === 'tool_use'
-        ? { type: 'toolCall', id: b.id ?? '', name: b.name ?? '', input: (b.input ?? {}) as Record<string, unknown> }
-        : { type: 'text', text: b.text ?? '' }
-    );
     return {
       model,
-      content,
+      content: this.contentOf(model, data.content),
       stopReason: mapStopReason(data.stop_reason),
       usage: toUsage(data.usage),
       raw: data,
     };
   }
+}
+
+/** The API wants a limit. Too low cuts long files; higher than the model takes is refused (only the old ones take less). */
+function maxOutput(model: UasId): number {
+  if (/claude-3-5/.test(model)) return 8_192;
+  return /claude-(3-(?!7)|2|instant)/.test(model) ? 4_096 : 32_000;
 }
 
 function toAnthropicTool(tool: ToolDefinition): AnthropicTool {
@@ -436,15 +490,5 @@ function mapStopReason(reason: string | null): ChatResponse['stopReason'] {
       return 'end';
     default:
       return 'end';
-  }
-}
-
-function safeParse(json: string): Record<string, unknown> {
-  if (json.trim().length === 0) return {};
-  try {
-    const parsed: unknown = JSON.parse(json);
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : { value: parsed };
-  } catch {
-    return { raw: json };
   }
 }

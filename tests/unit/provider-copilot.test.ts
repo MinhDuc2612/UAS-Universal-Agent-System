@@ -531,7 +531,7 @@ it('aborts and deletes sessions on the provider deadline', async () => {
     controller.abort();
     return new Promise(() => {});
   });
-  await expect(adapter.chat(req)).rejects.toMatchObject({ code: 'network', retryable: true });
+  await expect(adapter.chat(req)).rejects.toMatchObject({ code: 'network', retryable: false, timedOut: true });
   expect(timeout).toHaveBeenCalledWith(600000);
   expect(session.abort).toHaveBeenCalled();
   expect(client.deleteSession).toHaveBeenCalled();

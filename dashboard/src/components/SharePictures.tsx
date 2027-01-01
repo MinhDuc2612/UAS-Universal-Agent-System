@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { PicturesChange } from '../api/client';
 import type { SettingsInfo } from '../api/types';
+import { copyText } from '../copy';
 import { useT } from '../i18n';
 
 /** Settings › Pictures: this computer makes them for another one, or another one makes them for this one. */
@@ -36,7 +37,12 @@ export function SharePictures({
               <button
                 type="button"
                 className="link-btn acc"
-                onClick={() => void navigator.clipboard?.writeText(code).then(() => setCopied(true))}
+                onClick={() =>
+                  void copyText(code).then(
+                    () => setCopied(true),
+                    () => undefined
+                  )
+                }
               >
                 {t(copied ? 'providersView.copied' : 'chat.copy')}
               </button>

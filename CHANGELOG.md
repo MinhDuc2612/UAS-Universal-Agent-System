@@ -1,8 +1,22 @@
 # Changelog
 
-## 0.5.3 — the first open source version
+## 0.5.6 — 2027-01-01
 
-UAS was a private project before. This is what the first public version has.
+- UAS can lend its models to UAS Chord, also the models of a plan that you are signed in to. Chord never sees your keys or sign-ins.
+- UAS on the phone works without Tailscale: the phone opens a link on the UAS site, and the computer answers through it. Tailscale stays as a second way in, for the people who have it. One switch, two codes in Settings.
+
+## 0.5.5 — 2026-12-27
+
+- The installed app updates itself, when its installer brought the code of a computer that shares. It gets the new version from that computer, and installs it the next time UAS starts. **Update now** does it at once.
+- The installed Windows app also has **Check for updates**.
+
+## 0.5.4 — 2026-12-27
+
+- The installer can bring the code of the computer that makes pictures, voices and songs. The other person pastes nothing.
+
+## 0.5.3 — 2026-12-26
+
+What this version has:
 
 **Chat**
 
@@ -17,7 +31,8 @@ UAS was a private project before. This is what the first public version has.
 - Keys for Anthropic, OpenAI, Gemini, OpenRouter, Hugging Face, xAI, Moonshot, Mistral, DeepSeek, MiniMax, Z.ai and Qwen.
 - Sign-in with a ChatGPT or GitHub Copilot plan. Azure, Vertex AI and Bedrock.
 - Local models with Ollama and LM Studio, and any server with an OpenAI- or Anthropic-style API.
-- No model and no key come with UAS, and nothing is on until you turn it on.
+- The app from the installer has 7 UAS models ready: 5 on NVIDIA's service and 2 free ones on OpenRouter. Everything else is off until you turn it on. UAS from the source has no model.
+- An update from an older version puts these settings in place one time. `~/.uas/config.before-update.json` keeps the old ones. Your chats and your own key stay.
 
 **Skills, agents and tools**
 
@@ -36,3 +51,10 @@ UAS was a private project before. This is what the first public version has.
 **On your computer**
 
 - Installers for Mac and Windows, an Update button, a notch, 17 languages, light and dark.
+
+## Fixed in 0.5.0 to 0.5.3
+
+- A user of an older UAS saw no models after an update.
+- A long chat with a custom server or a UAS model was not made shorter in time, because `Memory % full` stayed at 0.
+- `uas -p` could wait forever after a long answer.
+- Pictures: a photo to change works with a chat model that cannot see pictures, and models that cannot use tools can ask for a picture.

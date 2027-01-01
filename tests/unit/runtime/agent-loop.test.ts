@@ -192,4 +192,44 @@ describe('agent loop (RT-001)', () => {
     await loop.run('task');
     expect(iterations).toEqual([1, 2]);
   });
+
+  describe('an answer that ends at the length limit', () => {
+    const empty = { ...textResponse(''), content: [], stopReason: 'maxTokens' as const };
+
+    it('is not "done": the model gets a note and goes on', async () => {
+      const seen: string[] = [];
+      const loop = new AgentLoop({
+        provider: mockProvider({
+          responses: [empty, textResponse('fixed')],
+          onCall: (r) => seen.push(JSON.stringify(r.messages.at(-1))),
+        }),
+        executor,
+        context: new ContextManager({ maxTokens: 100_000 }),
+        model: 'mock-model',
+      });
+      const result = await loop.run('fix it');
+      expect(result).toMatchObject({ ok: true, finalText: 'fixed', iterations: 2 });
+      expect(seen[1]).toContain('length limit');
+    });
+
+    it('is not "done" with text either in a task run, but is in a chat, where the user reads it', async () => {
+      const long = { ...textResponse('and so on, and so on'), stopReason: 'maxTokens' as const };
+      const run = await makeLoop({ responses: [long, textResponse('fixed')] }).run('fix it');
+      expect(run).toMatchObject({ ok: true, finalText: 'fixed', iterations: 2 });
+      const chat = new AgentLoop({
+        provider: mockProvider({ responses: [long] }),
+        executor,
+        context: new ContextManager({ maxTokens: 100_000 }),
+        model: 'mock-model',
+        onText: () => undefined,
+      });
+      expect(await chat.run('tell me')).toMatchObject({ ok: true, finalText: 'and so on, and so on', iterations: 1 });
+    });
+
+    it('stops with an error after three in a row', async () => {
+      const result = await makeLoop({ responses: [empty, empty, empty, textResponse('late')] }).run('fix it');
+      expect(result).toMatchObject({ ok: false, stopReason: 'error', iterations: 3 });
+      expect(result.error).toContain('length limit');
+    });
+  });
 });

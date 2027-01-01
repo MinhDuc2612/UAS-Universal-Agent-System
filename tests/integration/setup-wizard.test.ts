@@ -50,6 +50,7 @@ it('requires explicit choices, saves only the selection and runs hi with it', as
   vi.mocked(ensureService).mockResolvedValue({ baseUrl, token: 'local-test' });
   const web = globalThis.fetch;
   const calls: string[] = [];
+  const asked: string[] = [];
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     if (url.startsWith(baseUrl + '/')) return web(url, init);
     calls.push(url);
@@ -59,6 +60,16 @@ it('requires explicit choices, saves only the selection and runs hi with it', as
     if (url === 'http://127.0.0.1:1234/v1/models') return Response.json({ data: [{ id: 'local/test' }] });
     if (url.endsWith('/api/chat'))
       return Response.json({ model: 'tiny:1', message: { role: 'assistant', content: 'hello' }, done: true });
+    if (url === 'https://integrate.api.nvidia.com/v1/chat/completions') {
+      if (new Headers(init?.headers).get('authorization') !== 'Bearer nvapi-right')
+        return new Response('{}', { status: 403 });
+      const { model, messages, stream } = JSON.parse(String(init?.body));
+      if (messages.length === 0) return new Response('{}', { status: 400 });
+      asked.push(model);
+      if (!stream) return Response.json({ model, choices: [{ message: { content: 'hello' }, finish_reason: 'stop' }] });
+      const chunk = { model, choices: [{ delta: { content: 'hello' }, finish_reason: 'stop' }] };
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+    }
     throw new Error('network disabled');
   });
   try {
@@ -127,6 +138,22 @@ it('requires explicit choices, saves only the selection and runs hi with it', as
     });
     const { details } = JSON.parse(await (await web(baseUrl + '/api/v1/providers', { headers })).text());
     expect(details.find((p: { id: string }) => p.id === 'lmstudio').auth).toBe('no key needed');
+    // UAS is the first choice. A key is all it needs: all its models are ready then.
+    const first = async () => JSON.parse(await (await web(status + '/options', { headers })).text()).providers[0];
+    expect(await first()).toMatchObject({ id: 'nim', name: 'UAS', ready: false, key: true });
+    const saveKey = (key: string) =>
+      web(baseUrl + '/api/v1/settings/providers/nim/key', { headers, method: 'PUT', body: JSON.stringify({ key }) });
+    expect((await post({ provider: 'nim', model: 'z-ai/glm-5.3-flash', mode: 'ask' })).status).toBe(400);
+    expect(await (await saveKey('nvapi-wrong')).json()).toMatchObject({ works: false });
+    expect(await (await saveKey('nvapi-right')).json()).toMatchObject({ works: true });
+    const { ready, models } = await first();
+    expect(ready).toBe(true);
+    expect((await post({ provider: 'nim', model: models[0], mode: 'ask' })).status).toBe(200);
+    const offered = (await runtime.listModels()).filter((m) => m.provider === 'nim').map((m) => m.id);
+    expect(offered).toEqual(models);
+    expect(await cli.execute('run', ['hi'], { ...ctx, config: loadConfig({ cwd, globalDir: home }) })).toBe(0);
+    expect(asked.at(-1)).toBe(models[0]);
+    expect(readFileSync(join(home, 'config.json'), 'utf8')).not.toContain('nvapi-right');
     expect(lines.join(' ') + readFileSync(join(home, 'setup.json'), 'utf8')).not.toMatch(/local-test|private-value/);
   } finally {
     vi.unstubAllGlobals();

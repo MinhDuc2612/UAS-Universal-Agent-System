@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Compare UAS Free, Plus, Pro, Max, and Enterprise hosted AI plans." />
+    <title>Plans · UAS</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="plans.css" />
+    <script src="plans.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to plans</a>
+    <header class="wrap top">
+      <a href="./" class="logo"><img src="media/logo.png" alt="UAS" width="354" height="166" /></a>
+      <nav aria-label="Main">
+        <a href="plans.html" aria-current="page">Plans</a>
+        <a href="./#install">Install</a>
+      </nav>
+    </header>
+    <main id="main" class="wrap plans">
+      <section class="plans-intro" aria-labelledby="plans-title">
+        <h1 id="plans-title">Plans for UAS</h1>
+        <p class="lead">
+          The app is free. Choose a plan for models hosted by UAS, or use local models and your own API keys.
+        </p>
+      </section>
+      <section class="plan-comparison" aria-labelledby="compare-title">
+        <div class="plan-caption">
+          <h2 id="compare-title">Compare plans</h2>
+          <p id="plan-status" role="status">Paid plans are in preview. Prices are in USD.</p>
+        </div>
+        <nav class="plan-jump" aria-label="Jump to a plan">
+          <a href="#free">Free</a>
+          <a href="#plus">Plus</a>
+          <a href="#pro">Pro</a>
+          <a href="#max">Max</a>
+          <a href="#enterprise">Enterprise</a>
+        </nav>
+        <div class="plan-grid">
+          <section class="plan" id="free" aria-labelledby="free-title">
+            <h3 id="free-title">Free</h3>
+            <p class="plan-price"><strong>$0</strong></p>
+            <p class="plan-summary">Try UAS with built-in models.</p>
+            <div class="plan-action">
+              <a class="button plan-button" href="./#install">Download UAS</a>
+            </div>
+            <p class="plan-allowance"><strong>8 million</strong> hosted tokens per month</p>
+            <ul>
+              <li>GLM 5.3 Flash and GLM 5.3 Free</li>
+              <li>Full desktop app, no account required</li>
+            </ul>
+          </section>
+          <section class="plan" id="plus" aria-labelledby="plus-title">
+            <h3 id="plus-title">Plus</h3>
+            <p class="plan-price"><strong>$8</strong> / month</p>
+            <p class="plan-summary">For everyday chat and small tasks.</p>
+            <div class="plan-action">
+              <form method="post" action="api/paypal?plan=plus" data-plan="plus" hidden>
+                <button class="button plan-button" type="submit">Test Plus with PayPal</button>
+              </form>
+              <p data-availability>Coming soon</p>
+            </div>
+            <p class="plan-allowance"><strong>15 million</strong> weighted tokens per month</p>
+            <ul>
+              <li>All Free models</li>
+              <li>Mistral 5 Nano and Mistral 5 Flash</li>
+            </ul>
+          </section>
+          <section class="plan plan-pro" id="pro" aria-labelledby="pro-title">
+            <h3 id="pro-title">Pro</h3>
+            <p class="plan-price"><strong>$20</strong> / month</p>
+            <p class="plan-summary">For coding and longer agent runs.</p>
+            <div class="plan-action">
+              <form method="post" action="api/paypal?plan=pro" data-plan="pro" hidden>
+                <button class="button plan-button" type="submit">Test Pro with PayPal</button>
+              </form>
+              <p data-availability>Coming soon</p>
+            </div>
+            <p class="plan-allowance"><strong>Up to 75 million</strong> weighted tokens per month</p>
+            <ul>
+              <li>All Plus models</li>
+              <li>DeepSeek V4.1 Flash 1214 and SubQ Savant 1.5</li>
+            </ul>
+          </section>
+          <section class="plan" id="max" aria-labelledby="max-title">
+            <h3 id="max-title">Max</h3>
+            <p class="plan-price"><strong>$50</strong> / month</p>
+            <p class="plan-summary">For frequent, multi-step work.</p>
+            <div class="plan-action">
+              <form method="post" action="api/paypal?plan=max" data-plan="max" hidden>
+                <button class="button plan-button" type="submit">Test Max with PayPal</button>
+              </form>
+              <p data-availability>Coming soon</p>
+            </div>
+            <p class="plan-allowance"><strong>Up to 300 million</strong> weighted tokens per month</p>
+            <ul>
+              <li>All Pro models, with a wider catalog planned</li>
+              <li>No UAS quota on supported free models. Provider limits apply.</li>
+            </ul>
+          </section>
+        </div>
+        <p class="plan-footnote">
+          Pro and Max pause at the first monthly limit reached. <a href="#usage">How usage works</a>
+        </p>
+      </section>
+      <section class="plan plan-team" id="enterprise" aria-labelledby="enterprise-title">
+        <div>
+          <h2 id="enterprise-title">Enterprise</h2>
+          <p>For teams of five or more.</p>
+        </div>
+        <div>
+          <p class="plan-price"><strong>$30</strong> / person / month</p>
+          <p>Coming after Plus and Pro</p>
+        </div>
+        <ul>
+          <li>All Pro models and 75 million shared weighted tokens per seat</li>
+          <li>One bill and team spending limits</li>
+          <li>Admin controls and company sign-in planned</li>
+        </ul>
+      </section>
+      <section class="plan-faq" aria-labelledby="faq">
+        <h2 id="faq">Common questions</h2>
+        <details>
+          <summary>Do I need an account?</summary>
+          <p>
+            Only for a paid UAS subscription. You can install UAS and use its free built-in models without signing in.
+          </p>
+        </details>
+        <details id="usage" open>
+          <summary>How is usage counted?</summary>
+          <p>
+            Paid hosted usage counts toward your monthly allowance. Pro and Max also have a spending limit. Paid hosted
+            usage pauses at whichever limit you reach first. Higher-cost models can reach the limit sooner.
+          </p>
+        </details>
+        <details>
+          <summary>What happens when I reach my limit?</summary>
+          <p>
+            Wait for your monthly reset or review your upgrade options. Local models and your own API keys remain
+            available.
+          </p>
+        </details>
+        <details>
+          <summary>Will paid plans include images, voice, and music?</summary>
+          <p>Hosted images, voice, and music are planned for Plus and Pro.</p>
+        </details>
+        <details>
+          <summary>Where do my files and chats go?</summary>
+          <p>
+            Your files and chat history stay on your device. When you choose a hosted model, UAS sends the prompt and
+            any context you include to the hosted service to generate a reply.
+          </p>
+        </details>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a href="./">UAS home</a>
+      <a href="https://github.com/MinhDuc2612/UAS-Universal-Agent-System">Source code</a>
+    </footer>
+  </body>
+</html>

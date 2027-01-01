@@ -1,6 +1,6 @@
 {
   "name": "uas-dashboard",
-  "version": "0.5.3",
+  "version": "0.5.5",
   "private": true,
   "description": "UAS — React web dashboard (M10, CC-002). Reads from the UAS native API; no direct DB access.",
   "license": "Apache-2.0",
@@ -21,6 +21,7 @@
     "clsx": "2.1.1",
     "cmdk": "1.1.1",
     "lucide-react": "1.95.0",
+    "qrcode-generator": "2.0.4",
     "radix-ui": "1.9.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
