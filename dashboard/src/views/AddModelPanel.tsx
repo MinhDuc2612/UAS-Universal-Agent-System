@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { ProviderDetail, ProviderSaveResult } from '../api/types';
+import { providerLabel } from '../components/status';
 import { errText } from '../hooks/usePoll';
 import { useT } from '../i18n';
 
@@ -120,7 +121,7 @@ export function AddModelPanel({ providers, onClose, onSaved }: Props) {
             <select id="add-provider" value={choice} onChange={(e) => setChoice(e.target.value)}>
               {curated.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name ?? p.id}
+                  {p.name ?? providerLabel(p.id)}
                 </option>
               ))}
               <option value="new">{t('addModel.newProvider')}</option>

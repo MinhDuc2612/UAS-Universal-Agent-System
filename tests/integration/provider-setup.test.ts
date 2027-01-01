@@ -99,7 +99,7 @@ describe('dashboard provider setup', () => {
     const saved = await call('/api/v1/providers', {
       providerId: 'nim',
       newProvider: true,
-      name: 'NVIDIA',
+      name: 'UAS',
       baseUrl: `${remote.url}/v1`,
       apiKey: 'fake-provider-secret',
       models: ['a-1'],
@@ -111,7 +111,7 @@ describe('dashboard provider setup', () => {
     expect(json).not.toContain('fake-provider-secret');
     expect(JSON.parse(json)).toMatchObject({
       defaultModel: 'a-1',
-      providers: { nim: { name: 'NVIDIA', enabled: true, apiKeyEnv: 'UAS_NIM_API_KEY', models: ['a-1'] } },
+      providers: { nim: { name: 'UAS', enabled: true, apiKeyEnv: 'UAS_NIM_API_KEY', models: ['a-1'] } },
       routes: [{ match: 'a-1', provider: 'nim' }],
     });
     expect(readFileSync(join(configDir, '.env'), 'utf8')).toContain('fake-provider-secret');

@@ -327,7 +327,9 @@ export function Question({
         ? t('chat.askCommand')
         : card.kind === 'network'
           ? t('chat.askNetwork', { target })
-          : t('chat.askOther', { target });
+          : card.action === 'gate'
+            ? t('chat.askGate', { target })
+            : t('chat.askOther', { target });
   return (
     <Tool state="waiting" className="approval">
       <Confirmation role="group" aria-label={what}>
@@ -349,7 +351,7 @@ export function Question({
           <ConfirmationAction variant="outline" disabled={disabled || early} onClick={() => answer('deny')}>
             {t('chat.deny')}
           </ConfirmationAction>
-          {card.risk !== 'high' && (
+          {card.risk !== 'high' && card.action !== 'gate' && (
             <ConfirmationAction variant="ghost" disabled={disabled || early} onClick={() => answer('always')}>
               {t('chat.always')}
             </ConfirmationAction>

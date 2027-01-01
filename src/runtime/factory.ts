@@ -58,11 +58,11 @@ import type { FetchFn } from '../intelligence/providers/http.js';
 import { DEFAULT_BASE_URL as ANTHROPIC_URL } from '../intelligence/providers/anthropic.js';
 import { DEFAULT_BASE_URL as OPENAI_URL } from '../intelligence/providers/openai.js';
 import { OpenAIResponsesAdapter } from '../intelligence/providers/openai-responses.js';
-import { DEFAULT_BASE_URL as OLLAMA_URL } from '../intelligence/providers/ollama.js';
+import { DEFAULT_BASE_URL as OLLAMA_URL, goesToCloud } from '../intelligence/providers/ollama.js';
 import { DEFAULT_BASE_URL as GEMINI_URL } from '../intelligence/providers/gemini.js';
 import { KeyProviderAdapter } from '../intelligence/providers/key-provider.js';
 import { CLOUDS, cloudIds, configuredCloud, cloudProblem, PLANNED_CLOUDS } from './cloud-settings.js';
-import { KEY_PRESETS, type KeyPreset } from '../intelligence/providers/presets.js';
+import { KEY_PRESETS, UAS_PROVIDER, type KeyPreset } from '../intelligence/providers/presets.js';
 
 import { homeTools, HostShell, Sandbox, type SandboxBackend, SeatbeltSandbox } from '../security/sandbox.js';
 import { FileClassifier, classifiedLeaks, registerClassifier } from '../security/classification.js';
@@ -150,7 +150,7 @@ import {
 import { slashes } from '../security/programs.js';
 
 /** The UAS version reported by the runtime (used by the compatibility engine). */
-export const UAS_VERSION = '0.5.3';
+export const UAS_VERSION = '0.5.6';
 
 /** A streaming progress event emitted while a task runs. */
 export type RuntimeEvent =
@@ -500,7 +500,9 @@ export function guardedFetch(residency: ResidencyGuard, dlp: DlpFilter, inner: F
     const who = actor !== undefined ? { actor } : {};
     const decision = residency.checkOutbound(url, who);
     if (!decision.allowed) throw { code: 'unknown', message: decision.reason, retryable: false };
-    if (init?.body === undefined || isLocalDestination(url)) return inner(url, init);
+    if (init?.body === undefined) return inner(url, init);
+    // Ollama on this computer passes a cloud model's messages on: they leave the machine too.
+    if (isLocalDestination(url) && !(await goesToCloud(url, init.body, inner))) return inner(url, init);
     const body: unknown = JSON.parse(init.body);
     // SG-013: text from a secret (or confidential) file never leaves the machine.
     const leaks = classifiedLeaks(body, urlOrigin(url) ?? url, actor);
@@ -654,6 +656,8 @@ function withBudget(provider: InferenceEngine, policy: PolicyEngine, byActor?: S
   };
 }
 
+const TASK_RETRY_WAITS_MS = [2_000, 8_000, 20_000, 45_000];
+
 /** SE-011 strict mode: longest a sandboxed command may run. */
 const STRICT_TIMEOUT_MS = 60_000;
 
@@ -662,6 +666,7 @@ const DEFAULT_ENDPOINTS: Readonly<Record<string, string>> = {
   openai: OPENAI_URL,
   ollama: OLLAMA_URL,
   gemini: GEMINI_URL,
+  [UAS_PROVIDER.id]: UAS_PROVIDER.baseUrl,
   ...Object.fromEntries(KEY_PRESETS.map((p) => [p.id, p.baseUrl])),
 };
 
@@ -702,6 +707,29 @@ export function customProviderIdProblem(
 export function providerEndpoint(config: UasConfig, id: string): string | undefined {
   const baseUrl = (config.providers as Record<string, Record<string, unknown> | undefined>)[id]?.['baseUrl'];
   return typeof baseUrl === 'string' ? baseUrl : DEFAULT_ENDPOINTS[id];
+}
+
+/**
+ * IN-019: the context cap for one model on this machine. A local model's memory grows with its
+ * context, so a low-end machine caps it. A cloud model uses no memory here: no cap.
+ */
+export function lowEndContextCap(
+  profile: LowEndProfile,
+  router: ModelRouter | undefined,
+  config: UasConfig,
+  model: string
+): number | undefined {
+  const cap = profile.maxContextTokens;
+  if (cap === undefined || router === undefined) return cap;
+  try {
+    const local = router.providersFor(model).some((id) => {
+      const url = providerEndpoint(config, id);
+      return url !== undefined && isLocalDestination(url);
+    });
+    return local ? cap : undefined;
+  } catch {
+    return cap; // No provider for this model: the run itself reports it.
+  }
 }
 
 /** Config route match: `/regex/` or a model id prefix. */
@@ -1424,7 +1452,7 @@ export function createRuntime(options: RuntimeOptions): UasRuntime {
     }
     // Absolute mode comes last, so no agent prompt or rule pack before it can soften it.
     if (activeConfig.chat.absolute) extras.push(ABSOLUTE_MODE);
-    const contextCap = lowEnd.maxContextTokens;
+    const contextCap = lowEndContextCap(lowEnd, router, activeConfig, model);
     const maxTokens =
       live?.contextTokens ??
       options.context?.maxTokens ??
@@ -1553,10 +1581,15 @@ export function createRuntime(options: RuntimeOptions): UasRuntime {
       context,
       model,
       ...(effort !== undefined ? { effort } : {}),
+      ...(live === undefined && activeConfig.maxAnswerTokens !== undefined
+        ? { maxTokens: activeConfig.maxAnswerTokens }
+        : {}),
       session: sessions,
       task: lifecycle,
       sessionId,
       ...(maxIterations !== undefined ? { maxIterations } : {}),
+      // Nobody waits at the screen: a busy server gets some time before the work is given up.
+      ...(live === undefined && !helper ? { retryWaitsMs: TASK_RETRY_WAITS_MS } : {}),
       signal,
       ...(live !== undefined
         ? { onText: live.onText, onThinking: live.onThinking, onPicture: live.onPicture, noTools: live.noTools }

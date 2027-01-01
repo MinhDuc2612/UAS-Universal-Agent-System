@@ -3,8 +3,20 @@
  * `<home>/checkpoints/<chat>/<turn>/`. Files that a shell command changes are
  * not seen here, so they cannot be undone.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
+import { copyFolderSync, dropSync } from '../../infrastructure/files.js';
+import { textOf } from '../../infrastructure/text-file.js';
 import { sha256 } from '../../security/signature.js';
 
 const MAX_AGE_MS = 30 * 86_400_000;
@@ -17,6 +29,9 @@ interface Saved {
   /** What the turn left behind, to see later changes by someone else. */
   after?: string;
 }
+/** Windows and the Mac know `Note.txt` and `note.txt` as one file, and a model may write both. */
+const oneCase = process.platform === 'win32' || process.platform === 'darwin';
+const keyOf = (path: string): string => (oneCase ? path.toLowerCase() : path);
 const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 const read = (path: string): Buffer | undefined =>
   existsSync(path) && !isFolder(path) ? readFileSync(path) : undefined;
@@ -45,7 +60,7 @@ export class Checkpoints {
   /** Keep the file as it is now. Only the first time in a turn. */
   save(chat: string, turn: string, path: string): void {
     const files = this.list(chat, turn);
-    if (files.some((f) => f.path === path)) return;
+    if (files.some((f) => keyOf(f.path) === keyOf(path))) return;
     const dir = this.dir(chat, turn);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const now = existsSync(path) && statSync(path).isFile() ? readFileSync(path) : undefined;
@@ -57,15 +72,15 @@ export class Checkpoints {
   /** A write was refused or failed: a file that is still as it was is not ours to undo. */
   dropSame(chat: string, turn: string, path: string): void {
     const files = this.list(chat, turn);
-    const f = files.find((x) => x.path === path);
+    const f = files.find((x) => keyOf(x.path) === keyOf(path));
     if (f === undefined) return;
-    const same =
+    const unchanged =
       f.copy === undefined
         ? !existsSync(path)
         : existsSync(path) &&
           statSync(path).isFile() &&
           readFileSync(path).equals(readFileSync(join(this.dir(chat, turn), f.copy)));
-    if (same)
+    if (unchanged)
       this.write(
         chat,
         turn,
@@ -86,8 +101,8 @@ export class Checkpoints {
 
   /** The file before the turn, for the diff. */
   before(chat: string, turn: string, path: string): string | undefined {
-    const f = this.list(chat, turn).find((x) => x.path === path);
-    return f?.copy === undefined ? undefined : readFileSync(join(this.dir(chat, turn), f.copy), 'utf8');
+    const f = this.list(chat, turn).find((x) => keyOf(x.path) === keyOf(path));
+    return f?.copy === undefined ? undefined : textOf(readFileSync(join(this.dir(chat, turn), f.copy)));
   }
 
   /** Paths where a folder stands now. Undo never deletes a folder, so it cannot put the file back. */
@@ -95,11 +110,24 @@ export class Checkpoints {
     return [...new Set(turns.flatMap((turn) => this.list(chat, turn).map((f) => f.path)))].filter(isFolder);
   }
 
+  /** The first file that cannot be put back now. On Windows another program can hold a file that it has open. */
+  held(chat: string, turns: readonly string[]): string | undefined {
+    for (const f of turns.flatMap((turn) => this.list(chat, turn)))
+      try {
+        closeSync(openSync(f.path, 'r+'));
+      } catch (error) {
+        const { code } = error as NodeJS.ErrnoException;
+        // A file that is only deleted need not be writable.
+        if (code === 'EBUSY' || (f.copy !== undefined && (code === 'EPERM' || code === 'EACCES'))) return f.path;
+      }
+    return undefined;
+  }
+
   /** Files that someone changed after the last of these turns, or may have: a killed turn left no mark. */
   conflicts(chat: string, turns: readonly string[]): string[] {
-    const last = new Map<string, string | undefined>();
-    for (const turn of turns) for (const f of this.list(chat, turn)) last.set(f.path, f.after);
-    return [...last].filter(([path, after]) => mark(path) !== after).map(([path]) => path);
+    const last = new Map<string, Saved>();
+    for (const turn of turns) for (const f of this.list(chat, turn)) last.set(keyOf(f.path), f);
+    return [...last.values()].filter((f) => mark(f.path) !== f.after).map((f) => f.path);
   }
 
   /** Put back every file as it was before the first of `turns` (oldest first). Returns the paths. */
@@ -119,11 +147,11 @@ export class Checkpoints {
 
   /** A copy of the chat can undo the same turns. */
   copy(from: string, to: string, turn: string): void {
-    if (existsSync(this.dir(from, turn))) cpSync(this.dir(from, turn), this.dir(to, turn), { recursive: true });
+    if (existsSync(this.dir(from, turn))) copyFolderSync(this.dir(from, turn), this.dir(to, turn));
   }
 
   remove(chat: string): void {
-    rmSync(join(this.root, chat), { recursive: true, force: true });
+    dropSync(join(this.root, chat));
   }
 
   /** Delete copies older than 30 days, and the oldest ones when all of them pass 500 MB. */
@@ -142,7 +170,7 @@ export class Checkpoints {
     let total = turns.reduce((n, t) => n + t.bytes, 0);
     for (const t of turns.sort((a, b) => a.at - b.at)) {
       if (now - t.at <= MAX_AGE_MS && total <= maxBytes) continue;
-      rmSync(t.dir, { recursive: true, force: true });
+      dropSync(t.dir);
       total -= t.bytes;
     }
   }

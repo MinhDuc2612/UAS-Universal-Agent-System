@@ -25,12 +25,18 @@ import type {
 import {
   defaultFetch,
   ndjson,
+  oneResultEach,
   readJson,
   requireInlineImage,
   toProviderError,
   toProviderErrorFromUnknown,
   type FetchFn,
+  brokenOff,
   callSignal,
+  errorInAnswer,
+  newCallId,
+  streamSignal,
+  TurnMemory,
   DEFAULT_TIMEOUT_MS,
 } from './http.js';
 import { detectProfile } from './capabilities.js';
@@ -54,8 +60,27 @@ export interface OllamaOptions {
   timeoutMs?: number;
 }
 
+/** Ollama's own names for models that it runs in its cloud: `kimi-k3:cloud`, `gpt-oss:120b-cloud`. */
+const OLLAMA_CLOUD = /"model":"[^"]*[:-]cloud"/i;
+
+/** Whether a request to an Ollama on this computer goes on to a cloud. A model made from a cloud model can have any name. */
+export async function goesToCloud(url: string, body: string, fetch: FetchFn): Promise<boolean> {
+  if (OLLAMA_CLOUD.test(body)) return true;
+  if (!url.endsWith('/api/chat')) return false;
+  try {
+    const { model } = JSON.parse(body) as { model?: string };
+    const res = await fetch(url.replace(/chat$/, 'tags'), { signal: AbortSignal.timeout(5_000) });
+    const { models } = await readJson<OllamaTagsResponse>(res);
+    return models.some((m) => (m.name === model || m.name === `${model}:latest`) && !!m.remote_host);
+  } catch {
+    return false; // no list: only the name can tell
+  }
+}
+
 interface OllamaTag {
   name: string;
+  /** The cloud that runs it. */
+  remote_host?: string;
   size?: number;
   details?: { family?: string; parameter_size?: string };
   /** e.g. `['completion', 'tools', 'thinking']` */
@@ -78,6 +103,7 @@ interface OllamaMessage {
   role: string;
   content: string;
   tool_calls?: { function: { name: string; arguments: Record<string, unknown> } }[];
+  thinking?: string;
   /** Base64 images (no data: prefix), for vision models. */
   images?: string[];
 }
@@ -87,7 +113,7 @@ interface OllamaChatRequest {
   messages: OllamaMessage[];
   stream: boolean;
   options?: Record<string, unknown>;
-  tools?: ToolDefinition[];
+  tools?: { type: 'function'; function: ToolDefinition }[];
   /** `false`, `true`, or a level word. */
   think?: boolean | string;
 }
@@ -96,21 +122,13 @@ interface OllamaChatResponse {
   model: string;
   message: OllamaMessage;
   done: boolean;
+  done_reason?: string;
+  error?: unknown;
   prompt_eval_count?: number;
   eval_count?: number;
 }
 
-interface OllamaStreamChunk {
-  model: string;
-  message: {
-    role: string;
-    content: string;
-    tool_calls?: { function: { name: string; arguments: Record<string, unknown> } }[];
-  };
-  done: boolean;
-  prompt_eval_count?: number;
-  eval_count?: number;
-}
+type OllamaStreamChunk = OllamaChatResponse;
 
 export class OllamaAdapter implements ProviderAdapter {
   readonly id = 'ollama';
@@ -119,6 +137,9 @@ export class OllamaAdapter implements ProviderAdapter {
   private readonly baseUrl: string;
   private readonly fetch: FetchFn;
   private readonly timeoutMs: number;
+  private readonly thinkingOf = new TurnMemory<string>('ollama');
+  /** The context size asked for, per model. It only grows: each change makes Ollama load the model again. */
+  private readonly room = new Map<string, number>();
   listError: unknown;
   /** Offline cache of discovered models (lets listModels work without network). */
   private modelCache: readonly ModelInfo[] = [];
@@ -141,9 +162,10 @@ export class OllamaAdapter implements ProviderAdapter {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await readJson<OllamaTagsResponse>(res);
       const models = await Promise.all(
-        data.models.map(async (m) =>
-          this.toModelInfo(m.name, m.capabilities?.includes('thinking') ? await this.thinking(m.name) : undefined)
-        )
+        data.models.map(async (m) => ({
+          ...this.toModelInfo(m.name, m.capabilities?.includes('thinking') ? await this.thinking(m.name) : undefined),
+          ...(m.remote_host ? { remote: true } : {}),
+        }))
       );
       this.modelCache = models;
       this.listError = undefined;
@@ -174,6 +196,7 @@ export class OllamaAdapter implements ProviderAdapter {
   }
 
   async *chatStream(request: ChatRequest): AsyncGenerator<StreamEvent> {
+    const { signal, alive, end } = streamSignal(request.signal, this.timeoutMs);
     const body = this.buildBody(request, true);
     let res: Response;
     try {
@@ -181,7 +204,7 @@ export class OllamaAdapter implements ProviderAdapter {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify(body),
-        signal: callSignal(request.signal, this.timeoutMs),
+        signal,
       });
     } catch (err) {
       yield { type: 'error', error: toProviderErrorFromUnknown(err) };
@@ -196,31 +219,45 @@ export class OllamaAdapter implements ProviderAdapter {
       return;
     }
 
-    let text = '';
-    let stopReason: ChatResponse['stopReason'] = 'end';
-    const toolCalls: ContentBlock[] = [];
-    const usage = { inputTokens: 0, outputTokens: 0 };
-
-    for await (const chunk of ndjson<OllamaStreamChunk>(res.body)) {
-      if (chunk.message?.content) {
-        text += chunk.message.content;
-        yield { type: 'textDelta', text: chunk.message.content };
+    let content = '';
+    let thinking = '';
+    let seen: Partial<OllamaStreamChunk> = {};
+    let last: Partial<OllamaStreamChunk> | undefined;
+    const tool_calls: NonNullable<OllamaMessage['tool_calls']> = [];
+    try {
+      for await (const chunk of ndjson<OllamaStreamChunk>(res.body)) {
+        alive();
+        if (chunk.error !== undefined) {
+          yield { type: 'error', error: errorInAnswer(chunk.error) };
+          return;
+        }
+        if (chunk.message?.thinking) {
+          thinking += chunk.message.thinking;
+          yield { type: 'thinkingDelta', text: chunk.message.thinking };
+        }
+        if (chunk.message?.content) {
+          content += chunk.message.content;
+          yield { type: 'textDelta', text: chunk.message.content };
+        }
+        tool_calls.push(...(chunk.message?.tool_calls ?? []));
+        seen = { ...seen, ...chunk };
+        if (chunk.done) last = seen;
       }
-      for (const tc of chunk.message?.tool_calls ?? []) {
-        const input = tc.function?.arguments ?? {};
-        const id = `ollama_${toolCalls.length}`;
-        toolCalls.push({ type: 'toolCall', id, name: tc.function?.name ?? '', input });
-        yield { type: 'toolCallStart', id, name: tc.function?.name ?? '' };
-      }
-      if (chunk.prompt_eval_count !== undefined) usage.inputTokens = chunk.prompt_eval_count;
-      if (chunk.eval_count !== undefined) usage.outputTokens = chunk.eval_count;
-      if (chunk.done) stopReason = toolCalls.length > 0 ? 'toolCall' : 'end';
+    } catch (err) {
+      yield { type: 'error', error: toProviderErrorFromUnknown(err) };
+      return;
+    } finally {
+      end();
     }
-
-    const content: ContentBlock[] = [];
-    if (text.length > 0) content.push({ type: 'text', text });
-    content.push(...toolCalls);
-    yield { type: 'done', response: { model: request.model, content, stopReason, usage, raw: { id: 'stream' } } };
+    if (last === undefined) {
+      yield { type: 'error', error: brokenOff() };
+      return;
+    }
+    const message = { role: 'assistant', content, thinking, tool_calls };
+    const response = this.toResponse(request.model, { model: request.model, done: true, ...last, message });
+    for (const b of response.content)
+      if (b.type === 'toolCall') yield { type: 'toolCallStart', id: b.id, name: b.name };
+    yield { type: 'done', response: { ...response, raw: { id: 'stream' } } };
   }
 
   private headers(): Record<string, string> {
@@ -230,17 +267,38 @@ export class OllamaAdapter implements ProviderAdapter {
   private buildBody(request: ChatRequest, stream: boolean): OllamaChatRequest {
     const body: OllamaChatRequest = {
       model: request.model,
-      messages: request.messages.map((m) => this.toOllamaMessage(m)),
+      messages: oneResultEach(request.messages).map((m) => this.toOllamaMessage(m, request.model)),
       stream,
     };
     const options: Record<string, unknown> = {};
     if (request.temperature !== undefined) options.temperature = request.temperature;
     if (request.maxTokens !== undefined) options.num_predict = request.maxTokens;
+    const room = this.roomFor(request);
+    if (room !== undefined) options.num_ctx = room;
     if (Object.keys(options).length > 0) body.options = options;
-    if (request.tools && request.tools.length > 0) body.tools = [...request.tools];
+    if (request.tools && request.tools.length > 0)
+      body.tools = request.tools.map((t) => ({ type: 'function', function: t }));
     if (request.effort !== undefined)
       body.think = request.effort === 'off' ? false : request.effort === 'on' ? true : request.effort;
     return body;
+  }
+
+  /**
+   * Ollama cuts the start of a prompt that is longer than its context, and says nothing: the model then does
+   * not know its task. Its default can be only 4096 tokens, so ask for more when the prompt needs it.
+   */
+  private roomFor(request: ChatRequest): number | undefined {
+    if (/[:-]cloud$/.test(request.model)) return undefined; // runs at ollama.com, with its full context
+    const images = request.messages.flatMap((m) => m.content).filter((b) => b.type === 'image');
+    const letters = JSON.stringify([request.messages, request.tools ?? []]).length;
+    const inline = images.reduce((n, b) => n + (b.type === 'image' ? b.url.length : 0), 0);
+    // ponytail: about 3 letters per token, 1000 per picture; Ollama itself lowers it to the most the model takes.
+    const need = (letters - inline) / 3 + images.length * 1_000 + Math.min(request.maxTokens ?? 2_048, 8_192);
+    let room = this.room.get(request.model) ?? 4_096;
+    while (room < need) room *= 2;
+    if (room === 4_096) return undefined;
+    this.room.set(request.model, room);
+    return room;
   }
 
   /** A thinking model's levels, from `/api/show`. An Ollama too old to list them gets off and on. */
@@ -266,7 +324,7 @@ export class OllamaAdapter implements ProviderAdapter {
     }
   }
 
-  private toOllamaMessage(message: ChatMessage): OllamaMessage {
+  private toOllamaMessage(message: ChatMessage, model: UasId): OllamaMessage {
     if (message.role === 'assistant') {
       const toolCalls = message.content
         .filter((b): b is Extract<ContentBlock, { type: 'toolCall' }> => b.type === 'toolCall')
@@ -279,6 +337,8 @@ export class OllamaAdapter implements ProviderAdapter {
           .join(''),
       };
       if (toolCalls.length > 0) out.tool_calls = toolCalls;
+      const thinking = this.thinkingOf.of(model, message);
+      if (thinking !== undefined) out.thinking = thinking;
       return out;
     }
     if (message.role === 'tool') {
@@ -298,20 +358,23 @@ export class OllamaAdapter implements ProviderAdapter {
   }
 
   private toResponse(model: UasId, data: OllamaChatResponse): ChatResponse {
+    if (data.message === undefined) throw errorInAnswer(data.error ?? data);
     const content: ContentBlock[] = [];
     if (data.message.content) content.push({ type: 'text', text: data.message.content });
     for (const tc of data.message.tool_calls ?? []) {
       content.push({
         type: 'toolCall',
-        id: `ollama_${content.length}`,
+        id: newCallId('ollama'),
         name: tc.function?.name ?? '',
         input: tc.function?.arguments ?? {},
       });
     }
+    this.thinkingOf.keep(model, content, data.message.thinking || undefined);
     return {
       model,
       content,
-      stopReason: (data.message.tool_calls?.length ?? 0) > 0 ? 'toolCall' : 'end',
+      stopReason:
+        data.done_reason === 'length' ? 'maxTokens' : (data.message.tool_calls?.length ?? 0) > 0 ? 'toolCall' : 'end',
       usage: { inputTokens: data.prompt_eval_count ?? 0, outputTokens: data.eval_count ?? 0 },
       raw: data,
     };

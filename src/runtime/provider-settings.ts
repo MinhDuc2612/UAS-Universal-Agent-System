@@ -7,7 +7,7 @@ import {
   cloudLogin,
   type CloudFields,
 } from './cloud-settings.js';
-import { KEY_PRESETS, keyPreset } from '../intelligence/providers/presets.js';
+import { KEY_PRESETS, UAS_PROVIDER, keyPreset } from '../intelligence/providers/presets.js';
 /** Provider rows for CLI, doctor and Settings; never returns a secret. */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,7 +110,10 @@ function keyRow(
           : 'none';
   const baseUrl = kind === 'api' ? undefined : providerEndpoint(config, id);
   const configured = (config.providers as Record<string, Record<string, unknown>>)[id];
-  const name = typeof configured?.['name'] === 'string' ? configured['name'] : (NAMES[id] ?? id);
+  const name =
+    typeof configured?.['name'] === 'string'
+      ? configured['name']
+      : (NAMES[id] ?? (id === UAS_PROVIDER.id ? UAS_PROVIDER.name : id));
   const signInToo = way === 'key-sign-in' && signInLocked === undefined ? `, or sign in: uas auth login ${id}` : '';
   const getOne = preset !== undefined ? `. Get one at ${preset.keysUrl}` : '';
   const note =
@@ -277,8 +280,6 @@ function modelListRequest(id: string, key: string, baseUrl: string): { url: stri
   return { url: keyPreset(id)?.checkUrl?.(base) ?? `${base}/models`, headers: new ApiKeyAuth(key).headers() };
 }
 
-const NVIDIA_URL = 'https://integrate.api.nvidia.com/v1';
-
 /** Check a key once; adapter caches must not turn a bad key into a success. */
 export async function checkKey(
   id: string,
@@ -288,12 +289,12 @@ export async function checkKey(
 ): Promise<{ works: boolean; error?: string; offline?: true }> {
   const { url, headers } = modelListRequest(id, key, baseUrl);
   try {
-    if (apiBase(baseUrl) === NVIDIA_URL) {
+    if (apiBase(baseUrl) === UAS_PROVIDER.baseUrl) {
       // NVIDIA shows its model list with any key. A question without a message is free, and only a wrong key gets 403.
-      const res = await fetchFn(`${NVIDIA_URL}/chat/completions`, {
+      const res = await fetchFn(`${UAS_PROVIDER.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
-        body: JSON.stringify({ model: 'qwen/qwen4-35b-a3b', messages: [] }),
+        body: JSON.stringify({ model: UAS_PROVIDER.models[1], messages: [] }),
         signal: AbortSignal.timeout(10_000),
       });
       const wrong = res.status === 401 || res.status === 403;

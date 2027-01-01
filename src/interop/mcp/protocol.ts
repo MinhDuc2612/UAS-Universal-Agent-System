@@ -173,9 +173,19 @@ export interface McpTool {
   readonly inputSchema: Record<string, unknown>;
 }
 
+/** One part of a tool result. A newer server may send kinds that this list does not have. */
+export interface McpContent {
+  readonly type: string;
+  readonly text?: string;
+  readonly mimeType?: string;
+  readonly uri?: string;
+  readonly resource?: { readonly uri?: string; readonly text?: string; readonly mimeType?: string };
+}
+
 /** MCP `tools/call` result. */
 export interface McpToolResult {
-  readonly content: readonly { readonly type: 'text'; readonly text: string }[];
+  readonly content?: readonly McpContent[];
+  readonly structuredContent?: unknown;
   readonly isError?: boolean;
 }
 

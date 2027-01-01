@@ -9,8 +9,28 @@
  * The transport is injectable (in-memory for tests, stdio for real servers).
  */
 import type { ToolResult } from '../../runtime/tool-executor.js';
-import { JSON_RPC, type McpInitializeResult, type McpTool, type McpToolResult, type McpTransport } from './protocol.js';
+import {
+  JSON_RPC,
+  type McpContent,
+  type McpInitializeResult,
+  type McpTool,
+  type McpToolResult,
+  type McpTransport,
+} from './protocol.js';
 import { JsonRpcClient } from './server.js';
+
+/** As long as a shell command may run: a server that never answers must not hold a task forever. */
+const CALL_TIMEOUT_MS = 10 * 60_000;
+/** Stops a server whose list never ends. */
+const MAX_PAGES = 100;
+
+/** One part of a result as text. A picture or sound is named, so the model knows that it is there. */
+function asText(part: McpContent): string {
+  const text = part.text ?? part.resource?.text;
+  if (text !== undefined) return text;
+  const about = [part.mimeType ?? part.resource?.mimeType, part.uri ?? part.resource?.uri].filter(Boolean).join(', ');
+  return `[${part.type}${about === '' ? '' : `: ${about}`}]`;
+}
 
 export interface McpClientOptions {
   /** Client name reported in `initialize`. */
@@ -51,23 +71,39 @@ export class McpClient {
   /** The server's tools. Initializes on demand. */
   async listTools(): Promise<McpTool[]> {
     if (!this.initialized) await this.initialize();
-    const result = await this.rpc.request<{ tools: McpTool[] }>('tools/list', {});
-    return result.tools;
+    const tools: McpTool[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const params = cursor !== undefined ? { cursor } : {};
+      const result = await this.rpc.request<{ tools: McpTool[]; nextCursor?: string }>('tools/list', params);
+      tools.push(...result.tools);
+      cursor = result.nextCursor;
+      if (cursor === undefined || cursor === '') break;
+    }
+    return tools;
   }
 
   /**
    * Call a tool on the server. Returns a `ToolResult`-shaped value so the
    * result can be fed back into the agent loop.
    */
-  async callTool(name: string, input: Record<string, unknown> = {}): Promise<ToolResult> {
-    if (!this.initialized) await this.initialize();
+  async callTool(name: string, input: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolResult> {
     let result: McpToolResult;
+    const limit = AbortSignal.timeout(CALL_TIMEOUT_MS);
     try {
-      result = await this.rpc.request<McpToolResult>('tools/call', { name, arguments: input });
+      if (!this.initialized) await this.initialize();
+      result = await this.rpc.request<McpToolResult>(
+        'tools/call',
+        { name, arguments: input },
+        signal !== undefined ? AbortSignal.any([signal, limit]) : limit
+      );
     } catch (err) {
       return { ok: false, output: '', error: `MCP tool call failed: ${String(err)}` };
     }
-    const text = result.content.map((c) => c.text).join('\n');
+    const parts = (result.content ?? []).map(asText);
+    if (parts.length === 0 && result.structuredContent !== undefined)
+      parts.push(JSON.stringify(result.structuredContent));
+    const text = parts.join('\n');
     if (result.isError === true) {
       return { ok: false, output: '', error: text || 'tool error' };
     }

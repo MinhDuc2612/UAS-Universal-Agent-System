@@ -12,7 +12,7 @@ import { feedbackCommand } from '../../../src/control/cli/commands/feedback.js';
 import { parseArgs, type CliContext } from '../../../src/control/cli/index.js';
 import { loadConfig } from '../../../src/infrastructure/config/index.js';
 
-const ISSUES = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues/new';
+const ISSUES = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System/issues/new';
 
 interface Captured {
   out: string[];

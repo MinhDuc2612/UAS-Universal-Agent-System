@@ -3,10 +3,11 @@
  *
  * A git folder: build the newest main in `.uas/update`, and only when that build works, and no task runs, put
  * it in place and start UAS again. Until then the UAS that runs is not touched. A folder with own changes, or
- * on another branch, is left alone. The Mac app: only say where the new installer is.
+ * on another branch, is left alone. The app: when its installer brought the code of a computer that shares, get the
+ * new version there and install it (`app-update.ts`). Otherwise only say where the new installer is.
  */
 import { execFile, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, renameSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +15,12 @@ import { scrubSecrets } from '../infrastructure/observability/scrub.js';
 import { compareVersions } from '../infrastructure/updates.js';
 import { UAS_VERSION } from '../runtime/factory.js';
 import { minimalEnv } from '../security/sandbox.js';
+import { AppUpdate, INSTALLER, type Launch } from './app-update.js';
 import type { UpdateState } from './chat/contract.js';
+import { renameSync } from '../infrastructure/files.js';
 
-const RELEASES = 'https://api.github.com/repos/MinhDuc2612/UAS-Universal-Agent-System/releases/latest';
-const INSTALLER = process.platform === 'win32' ? `UAS-windows-${process.arch}.exe` : `UAS-mac-${process.arch}.dmg`;
-const DOWNLOADS = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/download/';
+const RELEASES = 'https://api.github.com/repos/MinhDuc2612/UAS---Universal-Agent-System/releases/latest';
+const DOWNLOADS = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System/releases/download/';
 const MAIN = join('dist', 'src', 'control', 'cli', 'main.js');
 /** What a build makes. They move together. */
 const BUILT = ['node_modules', join('dashboard', 'node_modules'), 'dist', join('dashboard', 'dist')];
@@ -44,6 +46,10 @@ export interface SelfUpdateOptions {
   /** Start the new UAS. It stops this one. */
   readonly restart?: (main: string) => void;
   readonly fetcher?: typeof fetch;
+  /** `~/.uas`: a new version of the app waits there. */
+  readonly home?: string;
+  /** For tests: start the program that installs the app. */
+  readonly launch?: Launch;
   readonly waitMs?: number;
 }
 
@@ -52,14 +58,20 @@ export class SelfUpdate {
   private readonly kind: UpdateState['kind'];
   private state: Pick<UpdateState, 'phase' | 'found' | 'error'> = { phase: 'idle' };
   private timer: NodeJS.Timeout | undefined;
+  /** Undefined: this app has no other computer to ask. */
+  private readonly app: AppUpdate | undefined;
 
   constructor(private readonly options: SelfUpdateOptions) {
     this.root = options.root ?? fileURLToPath(new URL('../../..', import.meta.url));
     this.kind = existsSync(join(this.root, '.git'))
       ? 'git'
-      : existsSync(join(this.root, 'node', 'bin', 'node'))
+      : existsSync(join(this.root, 'node', 'bin', 'node')) || existsSync(join(this.root, 'node', 'node.exe'))
         ? 'app'
         : 'none';
+    if (this.kind === 'app' && options.home !== undefined) {
+      const app = new AppUpdate(this.root, options.home, options.fetcher, options.launch);
+      if (app.on) this.app = app;
+    }
   }
 
   /** What the page shows. It never uses the network. */
@@ -84,6 +96,30 @@ export class SelfUpdate {
     return this.info();
   }
 
+  /**
+   * The app, without a click: get the new version now, and install it at the next start. A version that did not
+   * work is not tried again by itself.
+   */
+  async auto(start: boolean): Promise<void> {
+    const app = this.app;
+    if (app === undefined || this.state.phase !== 'idle') return;
+    const failed = app.failed();
+    const ready = app.ready();
+    if (ready !== undefined) this.state = { phase: 'idle', found: { changes: 1, notes: [`UAS ${ready}`] } };
+    if (failed !== undefined) this.state = { ...this.state, error: { key: 'update.failed', details: failed } };
+    else if (start && ready !== undefined) return void (await this.start());
+    try {
+      app.clean();
+      const version = await app.newest();
+      if (version === undefined) return;
+      await app.download(version);
+      if (version !== ready && this.state.phase === 'idle')
+        this.state = { phase: 'idle', found: { changes: 1, notes: [`UAS ${version}`] } };
+    } catch {
+      // The other computer is off: the next hour asks again. "Check for updates" says it.
+    }
+  }
+
   /** Build and install what the last check found. It answers at once; `info` tells how it goes. */
   async start(): Promise<UpdateState> {
     const found = this.state.found;
@@ -95,7 +131,31 @@ export class SelfUpdate {
     ) {
       this.state = { phase: 'working', found };
       void this.build(found.commit).then(
-        () => this.finish(found.commit!),
+        () =>
+          this.finish(
+            () => this.install(found.commit!),
+            () => (this.options.restart ?? restart)(join(this.root, MAIN))
+          ),
+        (err: unknown) => this.fail(err)
+      );
+    } else if (this.state.phase === 'idle' && this.app !== undefined && found !== undefined && found.changes > 0) {
+      const { app } = this;
+      this.state = { phase: 'working', found };
+      void (async () => {
+        const version = app.ready() ?? (await app.newest());
+        if (version !== undefined) await app.download(version);
+      })().then(
+        () => {
+          // The installer stops this UAS. Still here after some minutes? Then it did not work.
+          let since: number | undefined;
+          this.finish(
+            () => app.install(),
+            () => {
+              since ??= Date.now();
+              if (Date.now() - since > (this.options.waitMs ?? 3000) * 100) throw new Error(app.failed());
+            }
+          );
+        },
         (err: unknown) => this.fail(err)
       );
     }
@@ -125,6 +185,10 @@ export class SelfUpdate {
   }
 
   private async newestApp(): Promise<NonNullable<UpdateState['found']>> {
+    if (this.app !== undefined) {
+      const version = await this.app.newest();
+      return version === undefined ? { changes: 0 } : { changes: 1, notes: [`UAS ${version}`] };
+    }
     const res = await (this.options.fetcher ?? fetch)(RELEASES, {
       signal: AbortSignal.timeout(8000),
       redirect: 'error',
@@ -163,16 +227,16 @@ export class SelfUpdate {
     await run(process.execPath, [join(this.work, MAIN), '--version'], this.work);
   }
 
-  /** Wait until no task runs, then put the build in place and start it. */
-  private finish(commit: string): void {
+  /** Wait until no task runs, then put the new version in place and start it. */
+  private finish(install: () => void | Promise<void>, start = (): void => {}): void {
     this.state = { ...this.state, phase: 'waiting' };
     const wait = this.options.waitMs ?? 3000;
     let installed = false;
     const look = async (): Promise<void> => {
       if (this.options.active() === 0) {
-        if (!installed) await this.install(commit);
+        if (!installed) await install();
         installed = true;
-        (this.options.restart ?? restart)(join(this.root, MAIN));
+        start();
       }
       // Again later: a task may start just now, and then the new UAS leaves this one alone.
       this.timer = setTimeout(
@@ -211,7 +275,7 @@ export class SelfUpdate {
   private fail(err: unknown): void {
     clearTimeout(this.timer);
     this.state = { phase: 'idle', error: { key: 'update.failed', details: short(err) } };
-    void this.clean().catch(() => {});
+    if (this.kind === 'git') void this.clean().catch(() => {});
   }
 
   private git(...args: string[]): Promise<string> {

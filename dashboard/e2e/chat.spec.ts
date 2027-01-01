@@ -127,7 +127,7 @@ test('agents work in copies of a git project; a merge puts one result into it, a
   page,
   request,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const root = `${E2E_ROOT}-git`;
   const stop = await launchFixture(root, 4796, true);
   try {
@@ -135,6 +135,7 @@ test('agents work in copies of a git project; a merge puts one result into it, a
     writeFileSync(note, 'old text\n');
     writeFileSync(join(root, '.gitignore'), '*\n!note.txt\n'); // the test's own UAS files are here too
     execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: root }); // Git for Windows may write CRLF
     const url = 'http://127.0.0.1:4796';
     const headers = { authorization: `Bearer ${E2E_KEY}` };
     const { chat } = (await (
@@ -147,7 +148,7 @@ test('agents work in copies of a git project; a merge puts one result into it, a
     await dialog.getByRole('textbox').first().fill('edit note.txt');
     await dialog.getByRole('spinbutton').fill('2');
     await dialog.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByText('Judge: done')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Judge: done')).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(note, 'utf8')).toBe('old text\n'); // not in the project yet
 
     await page.getByRole('button', { name: 'Merge changes: Try 2' }).click();
@@ -162,7 +163,7 @@ test('agents work in copies of a git project; a merge puts one result into it, a
     expect(readFileSync(note, 'utf8')).toBe('old text\n');
   } finally {
     await stop();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 }); // Windows: git may still use it
   }
 });
 

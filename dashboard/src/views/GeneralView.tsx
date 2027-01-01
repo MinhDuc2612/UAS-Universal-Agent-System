@@ -6,6 +6,7 @@ import type { Theme } from '../hooks/useTheme';
 import { LanguagePicker, useT, type MessageKey } from '../i18n';
 import { saveFox } from '../components/Fox';
 import { NotchSettings } from '../components/NotchSettings';
+import { PhoneAccess } from '../components/PhoneAccess';
 import { SharePictures } from '../components/SharePictures';
 import { Tip } from '../components/Tip';
 import { UpdateCard } from '../components/UpdateCard';
@@ -63,7 +64,9 @@ export function GeneralView({ theme, onTheme, disabled }: Props) {
   }
 
   async function saveBehavior(
-    change: Partial<Pick<SettingsInfo, 'absolute' | 'checks' | 'escalateModel' | 'autoAdd' | 'autoUse' | 'autoOn'>>
+    change: Partial<
+      Pick<SettingsInfo, 'absolute' | 'checks' | 'compare' | 'escalateModel' | 'autoAdd' | 'autoUse' | 'autoOn'>
+    >
   ) {
     setError('');
     try {
@@ -91,6 +94,16 @@ export function GeneralView({ theme, onTheme, disabled }: Props) {
       await api.saveSettings({ pictures: change });
       setMessage(t('general.saved'));
       setInfo(await api.settings()); // the service makes the code
+    } catch (e) {
+      setError(errText(e));
+    }
+  }
+
+  async function savePhone(phone: boolean): Promise<void> {
+    setError('');
+    try {
+      await api.saveSettings({ phone });
+      setInfo(await api.settings()); // the service makes the link
     } catch (e) {
       setError(errText(e));
     }
@@ -196,6 +209,14 @@ export function GeneralView({ theme, onTheme, disabled }: Props) {
             <label>
               <input
                 type="checkbox"
+                checked={info.compare}
+                onChange={(e) => void saveBehavior({ compare: e.target.checked })}
+              />{' '}
+              {t('general.compare')}
+            </label>
+            <label>
+              <input
+                type="checkbox"
                 checked={info.autoAdd}
                 onChange={(e) => void saveBehavior({ autoAdd: e.target.checked })}
               />{' '}
@@ -287,6 +308,10 @@ export function GeneralView({ theme, onTheme, disabled }: Props) {
             )}
           </fieldset>
         </section>
+      )}
+
+      {info?.phone !== undefined && (
+        <PhoneAccess phone={info.phone} disabled={disabled === true} onSave={(on) => void savePhone(on)} />
       )}
 
       <section className="sec" aria-label={t('general.spendingLimit')}>

@@ -54,9 +54,9 @@ const num = (v: unknown): number =>
   typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
 
 /** A usable pair. A negative, empty or missing price means "no fixed price" and is not guessed. */
-function pricePair(input: number, output: number): ModelPrice | undefined {
+function pricePair(input: number, output: number, cached = NaN): ModelPrice | undefined {
   return Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0
-    ? { inputPerMTokens: input, outputPerMTokens: output }
+    ? { inputPerMTokens: input, outputPerMTokens: output, ...(cached >= 0 ? { cachedInputPerMTokens: cached } : {}) }
     : undefined;
 }
 
@@ -66,7 +66,11 @@ export function openRouterPrices(json: unknown): Map<string, ModelPrice> {
   for (const m of items(json, 'data')) {
     const id = m['id'];
     const pricing = m['pricing'] as Json | null | undefined;
-    const price = pricePair(num(pricing?.['prompt']) * 1e6, num(pricing?.['completion']) * 1e6);
+    const price = pricePair(
+      num(pricing?.['prompt']) * 1e6,
+      num(pricing?.['completion']) * 1e6,
+      num(pricing?.['input_cache_read']) * 1e6
+    );
     if (typeof id === 'string' && price !== undefined) prices.set(id, price);
   }
   return prices;
@@ -75,13 +79,17 @@ export function openRouterPrices(json: unknown): Map<string, ModelPrice> {
 /**
  * xAI: `prompt_text_token_price`/`completion_text_token_price` are USD cents per 100M tokens
  * (÷ 10 000 = USD per 1M). `data[]` and `models[]` lists are both read.
- * ponytail: long-context and cached prices are not used, so a call past the long-context threshold
+ * ponytail: long-context prices are not used, so a call past the long-context threshold
  * is under-counted; upgrade path: read the long-context fields too.
  */
 export function xaiPrices(json: unknown): Map<string, ModelPrice> {
   const prices = new Map<string, ModelPrice>();
   for (const m of items(json, 'data', 'models')) {
-    const price = pricePair(num(m['prompt_text_token_price']) / 10_000, num(m['completion_text_token_price']) / 10_000);
+    const price = pricePair(
+      num(m['prompt_text_token_price']) / 10_000,
+      num(m['completion_text_token_price']) / 10_000,
+      num(m['cached_prompt_text_token_price']) / 10_000
+    );
     if (price === undefined) continue;
     const aliases: unknown[] = Array.isArray(m['aliases']) ? m['aliases'] : [];
     for (const id of [m['id'], ...aliases]) if (typeof id === 'string') prices.set(id, price);
@@ -233,5 +241,23 @@ export const KEY_PRESETS: readonly KeyPreset[] = [
     streamUsage: true,
   },
 ];
+
+/**
+ * The provider that UAS offers first to a new user: open models on NVIDIA's free service. Not a key preset:
+ * NVIDIA lists many models that cannot chat, so the setup saves it as a custom endpoint with this short list.
+ */
+export const UAS_PROVIDER = {
+  id: 'nim',
+  name: 'UAS',
+  baseUrl: 'https://integrate.api.nvidia.com/v1',
+  keysUrl: 'https://build.nvidia.com/settings/api-keys',
+  models: [
+    'z-ai/glm-5.3-flash',
+    'qwen/qwen4-35b-a3b',
+    'minimaxai/minimax-m3.1-flash',
+    'moonshotai/kimi-k3.1-pro',
+    'thinkingmachines/inkling-2-mini',
+  ],
+} as const;
 
 export const keyPreset = (id: string): KeyPreset | undefined => KEY_PRESETS.find((p) => p.id === id);

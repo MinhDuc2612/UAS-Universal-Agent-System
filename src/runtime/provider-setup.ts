@@ -10,6 +10,7 @@ import {
 } from '../infrastructure/config/index.js';
 import { apiBase } from '../intelligence/providers/openai.js';
 import { defaultFetch, type FetchFn } from '../intelligence/providers/http.js';
+import { reasonOf } from '../intelligence/providers/router.js';
 import { providerKey } from './provider-switches.js';
 import { customProviderIdProblem, isBuiltinId } from './factory.js';
 
@@ -59,9 +60,12 @@ export async function discoverProviderModels(
   if (baseUrl === undefined) throw new Error('Enter the provider endpoint.');
   const key = input.apiKey ?? providerKey(config, input.providerId);
   const fetch = options.fetch ?? defaultFetch;
-  const res = await fetch(`${apiBase(secureUrl.parse(baseUrl))}/models`, {
+  const url = `${apiBase(secureUrl.parse(baseUrl))}/models`;
+  const res = await fetch(url, {
     ...(key !== undefined ? { headers: { authorization: `Bearer ${key}` } } : {}),
     signal: AbortSignal.timeout(10_000),
+  }).catch((error: unknown) => {
+    throw new Error(`No answer from ${new URL(url).host}. Check the endpoint. (${reasonOf(error)})`, { cause: error });
   });
   if (!res.ok) throw new Error(`Provider returned HTTP ${res.status}. Check the endpoint and API key.`);
   const parsed = z.object({ data: z.array(z.object({ id: z.string().min(1) })) }).safeParse(await res.json());

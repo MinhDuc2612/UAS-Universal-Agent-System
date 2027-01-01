@@ -7,6 +7,7 @@ import { MonitorView } from './MonitorView';
 import { PermissionsView } from './PermissionsView';
 import { ProjectView } from './ProjectView';
 import { RoutingCard } from './RoutingCard';
+import { unsent } from '../components/Composer';
 import { WorkflowsView, toStages } from './WorkflowsView';
 
 interface Call {
@@ -120,6 +121,34 @@ describe('WorkflowsView (CC-007)', () => {
         ],
       })
     );
+  });
+
+  it('keeps a workflow as a chat command and opens a chat with it', async () => {
+    const made = { command: 'two-step', name: 'two-step', stages: [] };
+    serve({
+      'GET /api/v1/workflows': { workflows: [] },
+      'GET /api/v1/agents': { agents: [] },
+      'GET /api/v1/chats/workflows': { workflows: [] },
+      'POST /api/v1/chats/workflows': { workflow: made },
+      'DELETE /api/v1/chats/workflows': { removed: true },
+      'POST /api/v1/chats': { chat: { id: 'c9' } },
+    });
+    const onChat = vi.fn();
+    render(<WorkflowsView connection="connected" onGo={() => {}} onChat={onChat} />);
+    fireEvent.click(await screen.findByRole('button', { name: '+ New workflow' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'two-step' } });
+    fireEvent.change(screen.getByLabelText(/Stage 1/), { target: { value: 'task A' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use in chat' }));
+    await waitFor(() => expect(onChat).toHaveBeenCalledWith('c9'));
+    expect(sent('POST', '/api/v1/chats/workflows')?.body).toEqual({
+      name: 'two-step',
+      stages: [{ kind: 'fanOut', tasks: ['task A'] }],
+    });
+    expect(sent('POST', '/api/v1/workflows')).toBeUndefined();
+    expect(unsent.get('c9')?.text).toBe('/two-step ');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove /two-step' }));
+    await waitFor(() => expect(screen.queryByText('/two-step')).toBeNull());
+    expect(sent('DELETE', '/api/v1/chats/workflows/two-step')).toBeDefined();
   });
 
   it('can pick the best model for each step, and shows the model a step ran on', async () => {

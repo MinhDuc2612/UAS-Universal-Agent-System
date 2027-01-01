@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { PlainError } from '../../control/messages/plain.js';
 import { REPO, STORE_ID, SUBPATH } from './catalog.js';
+import { LONG_PATHS } from '../../engineering/git.js';
 
 /** An expected failure. The message is short, plain and safe to show. */
 export class StoreError extends PlainError {}
@@ -135,6 +136,7 @@ export async function fetchRepo(
       execFile(
         'git',
         [
+          ...LONG_PATHS,
           '-c',
           'core.hooksPath=/dev/null',
           '-c',

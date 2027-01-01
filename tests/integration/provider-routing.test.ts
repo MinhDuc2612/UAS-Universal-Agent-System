@@ -74,7 +74,9 @@ describe('provider routing never leaks local work to the cloud', () => {
       await router.chat(ask(model));
     }
     expect(cloud.hits).toHaveLength(0);
-    expect(local.hits.map((h) => h.model)).toEqual(['qwen3:27b', 'llama3', 'gpt-oss:20b', 'claude-sonnet-4-5:latest']);
+    // UAS also asks the local Ollama for its list: does a cloud run this model?
+    const asked = local.hits.map((h) => h.model).filter((model) => model !== 'undefined');
+    expect(asked).toEqual(['qwen3:27b', 'llama3', 'gpt-oss:20b', 'claude-sonnet-4-5:latest']);
   });
 
   it('does not fall back from a down Ollama to the cloud', async () => {

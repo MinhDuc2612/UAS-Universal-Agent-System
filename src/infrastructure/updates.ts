@@ -10,12 +10,11 @@
  * back (rollback). All steps are audited (update.*).
  */
 import {
-  cpSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -24,6 +23,7 @@ import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
 import { z } from 'zod';
 import type { AuditLog } from '../security/audit-log.js';
 import { sha256, signData, verifyData } from '../security/signature.js';
+import { copyFolderSync, renameSync } from './files.js';
 
 export const UpdateBundleSchema = z.object({
   format: z.literal(1),
@@ -181,7 +181,7 @@ export async function applyUpdate(raw: unknown, o: ApplyOptions): Promise<ApplyR
     const src = join(o.installDir, p);
     if (existsSync(src)) {
       mkdirSync(dirname(join(backup, 'files', p)), { recursive: true });
-      cpSync(src, join(backup, 'files', p));
+      copyFileSync(src, join(backup, 'files', p)); // not cpSync, see copyFolderSync
     } else created.push(p);
   }
   writeFileSync(join(backup, 'backup.json'), JSON.stringify({ from, to: b.version, created }));
@@ -222,7 +222,7 @@ const statMode = (p: string): number => (existsSync(p) ? statSync(p).mode & 0o77
 function restore(installDir: string, backup: string): void {
   const meta = JSON.parse(readFileSync(join(backup, 'backup.json'), 'utf8')) as { created: string[] };
   for (const p of meta.created) rmSync(join(installDir, p), { force: true });
-  if (existsSync(join(backup, 'files'))) cpSync(join(backup, 'files'), installDir, { recursive: true });
+  if (existsSync(join(backup, 'files'))) copyFolderSync(join(backup, 'files'), installDir);
 }
 
 /** Undo the last applied update (manual rollback). */

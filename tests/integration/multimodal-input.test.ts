@@ -103,7 +103,11 @@ describe('SG-013: a secret image never leaves', () => {
         return Promise.resolve(new Response('{}'));
       })('http://127.0.0.1:11434/api/chat', { method: 'POST', body: JSON.stringify(ask(CAT)) });
       await cloud.chat(ask(png())).catch(() => undefined); // another image: sent (the empty reply may not parse)
-      expect(sent).toEqual(['http://127.0.0.1:11434/api/chat', 'https://cloud.example/v1/messages']);
+      // UAS also asks the local Ollama for its list: does a cloud run this model?
+      expect(sent.filter((url) => !url.endsWith('/api/tags'))).toEqual([
+        'http://127.0.0.1:11434/api/chat',
+        'https://cloud.example/v1/messages',
+      ]);
     } finally {
       unregister();
     }

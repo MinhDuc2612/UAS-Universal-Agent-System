@@ -2,7 +2,7 @@
 
 A small bar on top of your screen while UAS is hidden. You see what UAS does, answer its questions, and ask something quickly. You do not open the big window.
 
-It is in the **desktop app** only, and it is **off** until you turn it on.
+It is in the **desktop app** only, and it is **off** until you turn it on. The app from the installer has it on already.
 
 1. Open the desktop app.
 2. **Settings**, **Basics**, **Notch**: turn on **Show the notch**.

@@ -22,6 +22,7 @@ import { disabledReason, revokeTokens, signIn } from '../../../intelligence/prov
 import { defaultFetch } from '../../../intelligence/providers/http.js';
 import { KeychainTokenStore, type TokenStore } from '../../../security/token-store.js';
 import { flagString, type Command, type ParsedArgs, type CliContext } from '../index.js';
+import { program } from '../../../security/programs.js';
 
 const USAGE = 'uas auth <list | login <id> [--save-to keychain|env] | check <id> | logout <id>>';
 
@@ -82,7 +83,11 @@ async function loginCopilot(ctx: CliContext): Promise<number> {
   if (process.env.COPILOT_GITHUB_TOKEN) ctx.out('UAS uses COPILOT_GITHUB_TOKEN with the Copilot Requests permission.');
   else {
     const result = await new Promise<number | null>((resolve) => {
-      const child = spawn('copilot', ['login'], { shell: false, stdio: 'inherit', env: copilotEnv(process.env) });
+      const child = spawn(...program('copilot', ['login']), {
+        shell: false,
+        stdio: 'inherit',
+        env: copilotEnv(process.env),
+      });
       child.once('error', () => resolve(null));
       child.once('close', (code) => resolve(code ?? 1));
     });

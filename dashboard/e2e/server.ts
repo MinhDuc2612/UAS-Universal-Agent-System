@@ -77,6 +77,13 @@ export async function launchFixture(
 
   const usage = { inputTokens: 10, outputTokens: 5 };
   const approvals = new ApprovalQueue();
+  // Tasks from outside a chat: they stream too, and get the answers of `chat`.
+  const BACKGROUND = /^(task [AB]$|edit package\.json$|Say hello|You tune the settings of UAS)/;
+  const taskOf = (request: ChatRequest): string =>
+    request.messages
+      .filter((m) => m.role === 'user')
+      .flatMap((m) => m.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])))
+      .at(-1) ?? '';
   const scriptedProvider = new ModelRouter({ defaultModel: 'mock', rules: [{ match: /^/, provider: 'mock' }] });
   scriptedProvider.register({
     id: 'mock',
@@ -84,10 +91,7 @@ export async function launchFixture(
     // A task that names package.json asks once to write it (the approval gate test);
     // every other task answers `done: <task>`, so specs do not depend on run order.
     async chat(request: ChatRequest): Promise<ChatResponse> {
-      const texts = request.messages
-        .filter((m) => m.role === 'user')
-        .flatMap((m) => m.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])));
-      const task = texts.at(-1) ?? '';
+      const task = taskOf(request);
       // It makes a picture only of a gallery, so a test can have both kinds of model.
       if (request.picture !== undefined && task.includes('gallery')) {
         const shown = process.env['UAS_PICTURE'];
@@ -111,6 +115,10 @@ export async function launchFixture(
     },
     // Chats stream. "slow" takes a while, "edit <file>" writes that file.
     async *chatStream(request: ChatRequest): AsyncGenerator<StreamEvent> {
+      if (BACKGROUND.test(taskOf(request))) {
+        yield { type: 'done', response: await this.chat(request) };
+        return;
+      }
       const last = request.messages.at(-1)!;
       const text = last.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
       const file = last.role === 'user' ? /^edit (\S+)$/m.exec(text)?.[1] : undefined;
@@ -178,6 +186,9 @@ export async function launchFixture(
     runtime,
     port: E2E_PORT,
     apiKey: E2E_KEY,
+    phoneAt: { address: () => '127.0.0.1', port: E2E_PORT + 3 },
+    // The bridge of the relay stays hermetic: a port where no relay listens.
+    relayAt: { url: () => `http://127.0.0.1:${E2E_PORT + 4}`, delays: { hot: 60_000, idle: 60_000, hotMs: 60_000 } },
     approvals,
     subscriptionSessions: new SubscriptionSessions(
       new MemoryTokenStore(),

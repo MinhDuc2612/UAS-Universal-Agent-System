@@ -20,7 +20,7 @@ import { MemoryTokenStore } from '../../../src/security/token-store.js';
 import { mockProvider, textResponse, toolCallResponse } from '../../unit/runtime/mock-provider.js';
 
 const FIXTURE = fileURLToPath(new URL('../../fixtures/mcp-stdio-server.mjs', import.meta.url));
-const GITHUB_TOKEN = 'ghp_abcdefghijklmnopqrst1234'; // a shape DLP blocks // gitleaks:allow (fake)
+const GITHUB_TOKEN = 'ghp_abcdefghijklmnopqrst1234'; // a shape DLP blocks
 
 let tmp: string;
 let stderr: string[];

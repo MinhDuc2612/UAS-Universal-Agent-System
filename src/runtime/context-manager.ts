@@ -87,23 +87,30 @@ export const ABSOLUTE_MODE = [
   'Cut all filler, introductory pleasantries and generic disclaimers.',
 ].join('\n');
 
+const COMPACTED = '[Context compacted]';
+const SUMMARY_PARTS = 40;
+
 /** Pluggable summarizer used during compaction. */
 export type Summarizer = (messages: ChatMessage[]) => string;
 
 /** Default dependency-free digest summarizer. */
 export function defaultSummarizer(messages: ChatMessage[]): string {
   const parts: string[] = [];
+  const short = (text: string): string => text.slice(0, 80).replace(/\s+/g, ' ').trim();
   for (const message of messages) {
     for (const block of message.content) {
-      if (block.type === 'text') {
-        const snippet = block.text.slice(0, 80).replace(/\s+/g, ' ').trim();
+      if (block.type === 'text' && block.text.startsWith(COMPACTED)) {
+        // The summary before this one: take it over, do not cut it to one line.
+        parts.push(...block.text.slice(COMPACTED.length).trim().split(' | '));
+      } else if (block.type === 'text') {
+        const snippet = short(block.text);
         if (snippet) parts.push(`${message.role}: ${snippet}`);
       } else if (block.type === 'toolCall') {
-        parts.push(`${message.role}: called ${block.name}`);
+        parts.push(`${message.role}: called ${block.name} ${short(JSON.stringify(block.input))}`);
       }
     }
   }
-  return parts.slice(0, 20).join(' | ');
+  return parts.slice(-SUMMARY_PARTS).join(' | '); // the newest say most
 }
 
 export interface ContextManagerOptions {
@@ -111,7 +118,7 @@ export interface ContextManagerOptions {
   readonly maxTokens?: number;
   /** Fraction of the budget at which compaction triggers (default 0.8). */
   readonly compactionThreshold?: number;
-  /** How many recent messages to keep during compaction (default 4). */
+  /** How many recent messages to keep during compaction. Default: at least 4, and all that fit in half of the room. */
   readonly keepRecent?: number;
   /** Profile to apply (sets budget + system prompt). Default `dev`. */
   readonly profile?: ContextProfile['name'];
@@ -123,16 +130,15 @@ export interface ContextManagerOptions {
   readonly beforeCompact?: (messages: readonly ChatMessage[]) => void;
 }
 
-const COMPACTED = '[Context compacted]';
 const isSummary = (m: ChatMessage): boolean => m.content[0]?.type === 'text' && m.content[0].text.startsWith(COMPACTED);
 
 /**
  * Holds the conversation context and keeps it under a token budget (RT-003).
  */
 export class ContextManager {
-  private readonly maxTokens: number;
+  private maxTokens: number;
   private readonly compactionThreshold: number;
-  private readonly keepRecent: number;
+  private readonly keepRecent: number | undefined;
   private readonly summarizer: Summarizer;
   private readonly systemPrompt: string;
   private readonly beforeCompact: ((messages: readonly ChatMessage[]) => void) | undefined;
@@ -143,7 +149,7 @@ export class ContextManager {
     this.systemPrompt = options.systemPrompt ?? profile.systemPrompt;
     this.maxTokens = options.maxTokens ?? profile.maxTokens;
     this.compactionThreshold = options.compactionThreshold ?? 0.8;
-    this.keepRecent = options.keepRecent ?? 4;
+    this.keepRecent = options.keepRecent;
     this.summarizer = options.summarizer ?? defaultSummarizer;
     this.beforeCompact = options.beforeCompact;
   }
@@ -179,22 +185,28 @@ export class ContextManager {
   }
 
   /**
-   * Compact the history in place: keep the most recent `keepRecent` messages
+   * Compact the history in place: keep the most recent messages (see `keepRecent`)
    * and replace everything before them with a single summary message. The first
    * and the newest request of the user stay word for word: the summary keeps
    * only the start of a message, and the model must not lose what it was asked.
    * No-op when there is nothing to compact.
    */
   compact(): ChatMessage[] {
-    if (this.history.length <= this.keepRecent) return this.history;
+    let cut = this.history.length - (this.keepRecent ?? 4);
+    if (cut <= 0) return this.history;
+    if (this.keepRecent === undefined) {
+      let room = (this.maxTokens * this.compactionThreshold) / 2;
+      for (const m of this.history.slice(cut)) room -= messageTokens(m);
+      while (cut > 0 && (room -= messageTokens(this.history[cut - 1]!)) >= 0) cut--;
+    }
     // Never start with a tool result whose call was summarized: providers refuse that.
-    let cut = this.history.length - this.keepRecent;
     while (cut > 0 && this.history[cut]?.role === 'tool') cut--;
     if (cut === 0) return this.history;
     const toSummarize = this.history.slice(0, cut);
     const recent = this.history.slice(cut);
     this.beforeCompact?.(this.history);
-    const summary = this.summarizer(toSummarize);
+    // An eighth of the room at most (4 characters are about one token).
+    const summary = clipToolOutput(this.summarizer(toSummarize), Math.floor(this.maxTokens / 2));
     const summaryMessage: ChatMessage = {
       role: 'user',
       content: [{ type: 'text', text: `${COMPACTED} ${summary}` }],
@@ -205,6 +217,17 @@ export class ContextManager {
     const kept = [...requests.slice(0, 1), ...newest].map((m) => this.fitRequest(m));
     this.history = [summaryMessage, ...kept, ...recent];
     return this.history;
+  }
+
+  /** All results of one step fill half of the room at most: a small model must not get more than it can hold. */
+  private fitResults(message: ChatMessage): ChatMessage {
+    const max = Math.max(1_000, Math.floor((this.maxTokens * 2) / message.content.length)); // in characters
+    return {
+      ...message,
+      content: message.content.map((b) =>
+        b.type === 'toolResult' ? { ...b, content: clipToolOutput(b.content, max) } : b
+      ),
+    };
   }
 
   /** A request may fill a quarter of the room at most. Else compacting would free nothing. */
@@ -221,9 +244,18 @@ export class ContextManager {
    * Returns the resulting message list.
    */
   append(message: ChatMessage): ChatMessage[] {
-    this.addMessage(message);
+    this.addMessage(message.role === 'tool' ? this.fitResults(message) : message);
     if (this.shouldCompact()) this.compact();
     return this.history;
+  }
+
+  /** The model took less than the budget: lower it and compact. False when nothing more can go. */
+  shrink(): boolean {
+    const before = this.totalTokens();
+    this.maxTokens = Math.floor(Math.min(this.maxTokens, before / this.compactionThreshold) * 0.6);
+    this.history = this.history.map((m) => (m.role === 'tool' ? this.fitResults(m) : m));
+    this.compact();
+    return this.totalTokens() < before;
   }
 
   /** Replace the entire history (e.g. on restore). */

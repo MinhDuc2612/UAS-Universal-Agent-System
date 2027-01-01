@@ -500,7 +500,7 @@ describe('OpenAIAdapter: thinking models and strict servers', () => {
 
   it('asks each server to count, and goes on without it when the server does not know the field', async () => {
     const refuse = jsonResponse({ error: { message: "Unrecognized request argument: 'stream_options'" } }, 400);
-    const said = 'data: {"choices":[{"delta":{"content":"hi"}}]}';
+    const said = 'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}';
     const { fetch, calls } = mockFetch([refuse, sseResponse([said]), sseResponse([said])]);
     const adapter = new OpenAIAdapter({ apiKey: 'k', fetch });
     for (let i = 0; i < 2; i++) {

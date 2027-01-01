@@ -48,3 +48,52 @@ test('every page fits a phone', async ({ page }) => {
     }
   }
 });
+
+test('the phone scans the code, chats, and is out when the switch goes off', async ({ page, browser }) => {
+  await page.goto('/#token=' + E2E_KEY);
+  const settings = async (body?: unknown) =>
+    (
+      await page.request.fetch('/api/v1/settings', {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { authorization: `Bearer ${E2E_KEY}`, 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { data: body }),
+      })
+    ).json();
+  await page.getByRole('button', { name: 'Primary', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Primary' }).getByRole('button', { name: 'Settings', exact: true }).click();
+  const box = page.getByRole('checkbox', { name: 'Use UAS on your phone' });
+  await box.click();
+  try {
+    await expect(page.getByRole('img', { name: 'Phone', exact: true }).first()).toBeVisible();
+    // Two ways in: the site and Tailscale, a code each.
+    await expect(page.getByRole('img', { name: 'Phone', exact: true })).toHaveCount(2);
+    await expect(box).toBeChecked();
+    expect.soft(await page.evaluate(faults), 'Settings with the code').toEqual([]);
+    // The site link is there too, and it carries the pass after the `#`.
+    const after = (await settings()).phone;
+    expect(after.relay).toContain('/r/');
+    expect(after.relay).toContain('#phone=');
+
+    const phone = await (
+      await browser.newContext({ viewport: { width: 375, height: 800 }, hasTouch: true, isMobile: true })
+    ).newPage();
+    await phone.goto((await settings()).phone.link);
+    await expect(phone.getByRole('status').first()).toHaveText(/Live/);
+    // The icon on the home screen opens this address again.
+    expect(phone.url()).toContain('#phone=');
+    expect.soft(await phone.evaluate(faults), 'Chat on the phone').toEqual([]);
+    await phone.getByRole('button', { name: 'Primary', exact: true }).click();
+    await phone.getByRole('dialog', { name: 'Primary' }).getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(phone.getByRole('checkbox').first()).toBeVisible();
+    await expect(phone.getByRole('checkbox', { name: 'Use UAS on your phone' })).toHaveCount(0);
+
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await settings({ phone: true }); // a new pass: the old phone stays out
+    await phone.reload();
+    await expect(phone.getByText(/This phone is not connected any more/)).toBeVisible();
+    await phone.context().close();
+  } finally {
+    await settings({ phone: false });
+  }
+});

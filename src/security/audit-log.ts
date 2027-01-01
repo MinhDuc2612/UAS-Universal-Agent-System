@@ -19,9 +19,10 @@
  * requirements (SG-011 DLP, IN-017 residency, SG-010 spending, IF-013 SIEM
  * export, SG-019 compliance reports) build on.
  */
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ensureLocalDir, scrubSecrets } from '../infrastructure/observability/scrub.js';
+import { renameSync } from '../infrastructure/files.js';
 
 /** The canonical action types an audit entry can record (SG-012). */
 export const AUDIT_ACTION_TYPES = Object.freeze([

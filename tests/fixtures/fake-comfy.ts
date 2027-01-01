@@ -1,5 +1,5 @@
 /** A small fake ComfyUI for tests: no model, no Python, almost no memory. */
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, linkSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const PNG = Buffer.from(
@@ -10,12 +10,13 @@ export const PNG = Buffer.from(
  * Speaks the part of ComfyUI's API that UAS uses, and writes what it got to `seen.jsonl`. Files in its folder
  * change what it does: `broken` ends it at the start, `slow` never finishes a picture.
  */
-const PROGRAM = `#!${process.execPath}
+const windows = process.platform === 'win32';
+const PROGRAM = `
 let last = {};
 const { createServer } = require('node:http'), fs = require('node:fs'), path = require('node:path');
 const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
 const note = (o) => fs.appendFileSync('seen.jsonl', JSON.stringify(o) + '\\n');
-note({ pid: process.pid, argv: process.argv.slice(3), env: Object.keys(process.env) });
+note({ pid: process.pid, argv: process.argv.slice(${windows ? 2 : 3}), env: Object.keys(process.env) });
 if (fs.existsSync('broken')) { console.error('No module named torch'); process.exit(1); }
 createServer((req, res) => {
   const json = (v, s = 200) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
@@ -44,12 +45,21 @@ createServer((req, res) => {
 /** Put it in `<dir>/ComfyUI`, with empty model files in `<dir>/AI-Models/comfyui`. Returns its folder. */
 export function fakeComfy(dir: string, picture: Buffer = PNG): string {
   const folder = join(dir, 'ComfyUI');
-  const python = join(folder, '.venv/bin/python');
+  const python = join(folder, windows ? '.venv/Scripts/python.exe' : '.venv/bin/python');
   mkdirSync(dirname(python), { recursive: true });
-  writeFileSync(join(folder, 'main.py'), '');
+  writeFileSync(join(folder, 'main.py'), windows ? PROGRAM : '');
   writeFileSync(join(folder, 'picture.png'), picture);
-  writeFileSync(python, PROGRAM);
-  chmodSync(python, 0o755);
+  if (windows) {
+    // Windows starts only real programs: Node.js plays Python, and `main.py` is the script.
+    try {
+      linkSync(process.execPath, python);
+    } catch {
+      copyFileSync(process.execPath, python); // another disk
+    }
+  } else {
+    writeFileSync(python, `#!${process.execPath}${PROGRAM}`);
+    chmodSync(python, 0o755);
+  }
   for (const file of [
     'diffusion_models/Qwen-Image-2.1-Turbo-Q8_0.gguf',
     'text_encoders/Qwen-Image-2.1-Turbo-Uncensored-AD-Q5_K.gguf',

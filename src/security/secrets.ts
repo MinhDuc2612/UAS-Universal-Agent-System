@@ -21,10 +21,11 @@
  * 0600 key file in the UAS home (see `loadMasterKey`).
  */
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { AuditLog } from './audit-log.js';
 import type { TokenSet, TokenStore } from './token-store.js';
+import { renameSync } from '../infrastructure/files.js';
 
 /** A secret's access scope: `user`, `project:<path>`, `workspace:<id>`, `agent:<id>`. */
 export type SecretScope = string;

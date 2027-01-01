@@ -1,7 +1,8 @@
 import { DetailSheet } from '@/components/shell/DetailSheet';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { AgentDefinition, Workflow, WorkflowStageInput } from '../api/types';
+import type { AgentDefinition, ChatWorkflow, Workflow, WorkflowStageInput } from '../api/types';
+import { unsent } from '../components/Composer';
 import { lockedProps } from '../components/gate';
 import type { ConnectionState } from '../hooks/useConnection';
 import { errText, usePoll } from '../hooks/usePoll';
@@ -25,13 +26,30 @@ export function toStages(drafts: readonly Draft[]): WorkflowStageInput[] {
   });
 }
 
+/** A new chat with `/command ` in its box: the user adds words, or just sends it. */
+async function openInChat(command: string): Promise<string> {
+  const { chat } = await api.chatCreate({});
+  unsent.set(chat.id, { text: `/${command} `, files: [] });
+  return chat.id;
+}
+
 /**
  * Workflows view (CC-007). Build a pipeline of fan-out stages (tasks run in
  * parallel) and gates (pause for approval), start it, and watch it live. The
  * side panel shows the selected run's stages and results, with Approve /
- * Reject for a waiting gate and Stop. Actions lock while disconnected.
+ * Reject for a waiting gate and Stop. Instead of starting it here, the user can
+ * keep it as a chat command. Actions lock while disconnected.
  */
-export function WorkflowsView({ connection, onGo }: { connection: ConnectionState; onGo: () => void }) {
+export function WorkflowsView({
+  connection,
+  onGo,
+  onChat,
+}: {
+  connection: ConnectionState;
+  onGo: () => void;
+  /** Open this chat. Without it (no chats for this user), a workflow runs only here. */
+  onChat?: ((id: string) => void) | undefined;
+}) {
   const [workflows, setWorkflows] = useState<readonly Workflow[] | null>(null);
   const [agents, setAgents] = useState<readonly AgentDefinition[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -41,6 +59,8 @@ export function WorkflowsView({ connection, onGo }: { connection: ConnectionStat
   const [autoModel, setAutoModel] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([{ kind: 'fanOut', tasks: '' }]);
   const [editing, setEditing] = useState(false);
+  const [inChat, setInChat] = useState<readonly ChatWorkflow[]>([]);
+  const chats = onChat !== undefined;
   const t = useT();
   const locked = lockedProps(connection, t);
 
@@ -61,6 +81,14 @@ export function WorkflowsView({ connection, onGo }: { connection: ConnectionStat
       .then((a) => setAgents(a.agents))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!chats) return;
+    api
+      .chatWorkflows()
+      .then((w) => setInChat(w.workflows ?? []))
+      .catch(() => {});
+  }, [chats]);
 
   const stages = toStages(drafts);
   const current = workflows?.find((w) => w.id === selected);
@@ -84,10 +112,25 @@ export function WorkflowsView({ connection, onGo }: { connection: ConnectionStat
         ...(autoModel ? { autoModel } : {}),
       });
       setSelected(workflow.id);
-      setName('');
-      setDrafts([{ kind: 'fanOut', tasks: '' }]);
-      setAutoModel(false);
-      setEditing(false);
+      clear();
+    });
+  }
+
+  function clear(): void {
+    setName('');
+    setDrafts([{ kind: 'fanOut', tasks: '' }]);
+    setAutoModel(false);
+    setEditing(false);
+  }
+
+  /** Keep it as a chat command and open a chat with it. */
+  async function keep(): Promise<void> {
+    await act(async () => {
+      const spec = { name: name.trim(), stages, ...(agent !== '' ? { agent } : {}) };
+      const { workflow } = await api.chatWorkflowAdd(spec);
+      setInChat((all) => [...all, workflow]);
+      clear();
+      onChat?.(await openInChat(workflow.command));
     });
   }
 
@@ -188,7 +231,23 @@ export function WorkflowsView({ connection, onGo }: { connection: ConnectionStat
               >
                 {t('workflowsView.start')}
               </button>
+              {chats && (
+                <button
+                  className="btn"
+                  onClick={() => void keep()}
+                  aria-describedby="wf-chat-hint"
+                  {...locked}
+                  disabled={locked.disabled || name.trim() === '' || stages.length === 0}
+                >
+                  {t('workflowsView.useInChat')}
+                </button>
+              )}
             </div>
+            {chats && (
+              <p id="wf-chat-hint" className="faint small">
+                {t('workflowsView.inChatHint')}
+              </p>
+            )}
           </div>
         )}
 
@@ -228,6 +287,44 @@ export function WorkflowsView({ connection, onGo }: { connection: ConnectionStat
           </div>
         )}
       </section>
+
+      {inChat.length > 0 && (
+        <section className="sec" aria-label={t('workflowsView.inChat')}>
+          <div className="sec-head">
+            <h2 className="sec-title">{t('workflowsView.inChat')}</h2>
+          </div>
+          <ul>
+            {inChat.map((w) => (
+              <li key={w.command} className="actions">
+                <span className="mono ellipsis" dir="ltr" title={w.name}>
+                  /{w.command}
+                </span>
+                <button
+                  className="link-btn acc push"
+                  aria-label={`${t('agents.open')} /${w.command}`}
+                  {...locked}
+                  onClick={() => void act(async () => onChat?.(await openInChat(w.command)))}
+                >
+                  {t('agents.open')}
+                </button>
+                <button
+                  className="link-btn"
+                  aria-label={`${t('store.remove')} /${w.command}`}
+                  {...locked}
+                  onClick={() =>
+                    void act(async () => {
+                      await api.chatWorkflowRemove(w.command);
+                      setInChat((all) => all.filter((x) => x.command !== w.command));
+                    })
+                  }
+                >
+                  {t('store.remove')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <DetailSheet
         className="panel"

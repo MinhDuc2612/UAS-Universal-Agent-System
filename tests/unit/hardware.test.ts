@@ -9,6 +9,7 @@ import {
   parseIoregGpu,
   parseNetstat,
   parsePmsetTherm,
+  parseNetstatE,
   parseProcNetDev,
   parseMthreadsGmi,
   parseNvidiaSmi,
@@ -257,6 +258,9 @@ describe('disk, network and heat', () => {
       '  eth0: 3000 30 0 0 0 0 0 0 700 7 0 0 0 0 0 0',
     ].join('\n');
     expect(parseProcNetDev(text)).toEqual({ rx: 3000, tx: 700 });
+    const windows =
+      'Interface Statistics\r\n\r\n       Received       Sent\r\n\r\nBytes    2947   81\r\nUnicast packets   5   6\r\n';
+    expect(parseNetstatE(windows)).toEqual({ rx: 2947, tx: 81 });
   });
 
   it('network rate: none at first, bytes per second after, none when a counter goes down', () => {

@@ -14,10 +14,11 @@
  */
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { defaultFetch, type FetchFn } from '../providers/http.js';
 import type { DownloadProgress, DownloadResult } from './types.js';
+import { renameSync } from '../../infrastructure/files.js';
 
 export interface DownloadOptions {
   /** The URL to download from. */
@@ -139,7 +140,7 @@ async function finalize(partial: string, destPath: string, options: DownloadOpti
     await rm(partial, { force: true });
     throw new IntegrityError(`Integrity check failed: expected sha256 ${options.expectedSha256}, got ${sha256}`);
   }
-  await rename(partial, destPath);
+  renameSync(partial, destPath);
   const sizeBytes = (await stat(destPath)).size;
   options.onProgress?.({ received: sizeBytes, done: true });
   return { path: destPath, sizeBytes, sha256 };

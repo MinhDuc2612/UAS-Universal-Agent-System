@@ -133,9 +133,26 @@ Code: `src/control/chat/share.ts`. Test: `tests/integration/picture-share.test.t
 | --- | --- |
 | A stranger uses the computer that shares (A4, A5) | Off by default. Each request needs a random pass of 24 bytes, compared in constant time. Turning the switch off ends the old pass. |
 | The network can reach it (A3) | It listens on the Tailscale address only. With Tailscale Funnel, it listens on this computer only and Tailscale brings the requests over HTTPS. |
-| The other computer reads chats or files, or runs commands | There is one request, "make this". Its fields are checked, and the body has a limit of 28 MB. Errors are sent without details, because these can name folders. |
+| The other computer reads chats or files, or runs commands | There are two requests: "make this", and "give me the newest UAS installer" (fixed file names, only from `~/.uas/installers`). The fields are checked, and the body has a limit of 28 MB. Errors are sent without details, because these can name folders. |
 
 Still open: who has the code can keep the graphics card busy. With Funnel, the address is open to the internet and only the pass protects it.
+
+### UAS on the phone
+
+Code: `src/interop/api/phone.ts` (Tailscale), `src/interop/api/relay.ts` (through the site). Tests: `tests/integration/phone.test.ts`, `tests/integration/phone-relay.test.ts`.
+
+There are two ways in, and the switch on the computer opens both. Through the site, the phone opens a link such as `uas-duxora1.vercel.app/r/<code>/#phone=<pass>`; the site carries each request to the computer and the answer back, over a queue. Over Tailscale, the phone reaches the computer directly.
+
+| Threat | What stops it |
+| --- | --- |
+| A stranger opens the chats or runs commands (A4, A5) | Off by default. Each API request needs a random pass of 24 bytes, compared in constant time. The key of the computer does not work at this door. Turning the switch off ends the pass and closes open connections, and makes a new code and key for the next turn on. |
+| The network can reach the computer (A3) | Through the site: nothing listens at home; the computer asks in loopback only, and the door answers on loopback only. Over Tailscale: it listens on the Tailscale address, and Tailscale encrypts the traffic. |
+| Someone who sees the code takes the queue over, or puts answers in it | The site hands requests only to the computer that brought the matching relay key (`SET NX`, hashed). The phone never has that key. |
+| Another web page uses it | The same `Origin` check as on the computer, on the way through the site answered with a loopback origin that the door expects. |
+| The phone opens the door for others, or stops UAS | The server refuses both from this door, and never sends the link there. |
+| A flood of phone requests | The site takes 120 requests per minute for one code, and refuses bigger ones. |
+
+Still open: the pass is in the address that the phone saves, so who has the phone, or a photo of the code, has the chats and can approve commands. Turn the switch off when a phone is lost. On the way through the site, the pass and the traffic pass by the site and its queue (Upstash): the people who run them could read them. Over Tailscale they cannot. The relay key keeps the queue safe, but only the Tailscale way keeps the pass private to the two devices.
 
 ### Model providers (IN-001 to IN-006, IN-015)
 
@@ -258,6 +275,9 @@ On Linux and Windows the plain shell can write through the package links, as it 
 | --- | --- | --- |
 | The dashboard records `subscription.signin`, `token.revoke` (a revoke the provider accepted) and `token.forget` (a local sign-out with no or a failed revoke) in `src/interop/api/subscriptions.ts`; `uas auth` and `token.refresh` record nothing | CLI sign-ins and token refreshes show only as `network.call` entries | Record them in `uas auth` and the token refresh path |
 | The audit sequence number is per process | Two processes writing at once can repeat a number (incident ids stay unique: `src/security/incidents.ts`) | A lock or a per-process prefix, when the server runs many writers |
+| The installers of this repository carry two shared keys (`UAS_SHARED_KEY`, `UAS_SHARED_OPENROUTER_KEY`) | Anybody who has the file can read the keys and use them (A5) | Give the file only to people you trust. Set a limit on the keys. Make new keys when a file gets out |
+| The installers can carry the code of the computer that shares (`UAS_SHARED_CODE`) | Anybody who has the file can make pictures, voices and songs on that computer. The code gives no chats, files or commands | Untick sharing: the code stops at once. Tick it again for a new code, and make new installers |
+| The computer that shares can give a new program to each UAS whose installer brought its code (`src/control/app-update.ts`) | Who controls that computer, its Tailscale address or `~/.uas/installers` can run programs on the other computers. The files have no signature of their own | Only the code inside the installer counts, never a pasted one: who made the installer was trusted already. The way is HTTPS or Tailscale. Before UAS is a product: sign the files with a key that is not on that computer |
 | MCP servers and enabled plugins run as the user, outside the sandbox | A2 with the user's rights | Run them in the sandbox backend (Docker or seatbelt) |
 | DLP and the import scan find known patterns only | New secret formats or obfuscated code pass | Add patterns as they are found; alerts show the misses that are blocked |
 

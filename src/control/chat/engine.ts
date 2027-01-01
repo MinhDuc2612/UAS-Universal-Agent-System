@@ -8,24 +8,30 @@
  * events go to every listener; what is saved is enough to draw it all again.
  */
 import { randomInt, randomUUID } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import type { WorkTurn } from '../../ecosystem/store/auto.js';
+import { copyFolderSync, dropSync } from '../../infrastructure/files.js';
+import { textOf } from '../../infrastructure/text-file.js';
 import { scrubSecrets } from '../../infrastructure/observability/scrub.js';
-import type { ChatMessage, ContentBlock } from '../../intelligence/providers/interface.js';
+import type { ChatMessage, ChatResponse, ContentBlock } from '../../intelligence/providers/interface.js';
 import { EFFORT, type ModelInfo } from '../../intelligence/providers/interface.js';
+import { costOf } from '../../intelligence/providers/router.js';
 import { PICTURE_NOTE, type AgentResult } from '../../runtime/agent-loop.js';
 import { shotsIn } from '../../runtime/browser-tool.js';
 import { saveLesson } from '../../runtime/chat-run.js';
 import {
   CHECK_MS,
+  addMissing,
   checkCommand,
   FIX_ROUNDS,
   fixPrompt,
   higherEffort,
   lessonIn,
   LOOK,
+  missingIn,
+  missingPrompt,
   notRun,
   REVIEW,
   UI_FILE,
@@ -49,6 +55,7 @@ import { git } from '../../engineering/git.js';
 import { explain, say } from '../messages/index.js';
 import { attach, mentioned } from './attachments.js';
 import { Checkpoints } from './checkpoints.js';
+import { renderCommand } from '../../ecosystem/inherited.js';
 import { BUILTIN_COMMANDS } from './commands.js';
 import type {
   AgentPlan,
@@ -69,6 +76,7 @@ import type {
 } from './contract.js';
 import { diffFile } from './diff.js';
 import { ChatError } from './error.js';
+import { ChatWorkflows, stepsOf, stepText, stepTitle, type ChatWorkflow } from './workflows.js';
 import { isMakeTool, PICTURE_SHAPES, PICTURE_TOOL, roleText, SONG_TOOL, VOICE_TOOL, withPicture } from './contract.js';
 import { fileOf, mediaOf, PictureModels } from './picture-models.js';
 import type { PictureStudio } from './pictures.js';
@@ -134,7 +142,7 @@ type KnownModel = {
 /** One step of a turn: the model runs once more in the same chat. */
 type Pass = (
   task: string,
-  more?: { images?: readonly ContentBlock[]; effort?: string | undefined; model?: string }
+  more?: { images?: readonly ContentBlock[]; effort?: string | undefined; model?: string; agent?: string | undefined }
 ) => Promise<AgentResult>;
 /** A turn's last step, and the check command that still fails after the last fix. */
 type Verified = { r: AgentResult; failing?: string };
@@ -206,6 +214,8 @@ interface Live {
   /** Ends the team that works for this chat. */
   team?: AbortController;
 }
+/** `/name` and what follows it. */
+const SLASH = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/;
 /** About how many tokens of the chat the model gets. */
 const sizeOf = (session: Session, chat: ChatMeta): number =>
   contextMessages({ ...session, metadata: { ...session.metadata, chat } }).reduce((n, m) => n + messageTokens(m), 0);
@@ -222,12 +232,15 @@ export class ChatEngine {
   /** Whether the checks of each chat's last turn passed; absent when none ran. */
   private readonly lastCheck = new Map<string, boolean>();
   private readonly painters: PictureModels;
+  /** Workflows that run in a chat, by `/name`. */
+  readonly workflows: ChatWorkflows;
   private readonly models = new Map<string, { at: number; list: Promise<ReadonlyMap<string, KnownModel>> }>();
 
   constructor(private readonly options: ChatEngineOptions) {
     this.undo = new Checkpoints(join(options.home, 'checkpoints'));
     this.undo.prune();
     this.painters = new PictureModels(options.base.storage);
+    this.workflows = new ChatWorkflows(options.base.storage);
     this.closeKilled();
   }
 
@@ -310,8 +323,9 @@ export class ChatEngine {
       { name: 'voice', kind: 'command', description: say('chat.cmd.voice'), args: '<text>' },
       { name: 'song', kind: 'command', description: say('chat.cmd.song'), args: '<text>' },
     ];
-    for (const { name } of makers) taken.add(name);
-    return [...BUILTIN_COMMANDS, ...makers, ...from('command'), ...from('skill')];
+    const workflows = this.workflows.commands();
+    for (const { name } of [...makers, ...workflows]) taken.add(name);
+    return [...BUILTIN_COMMANDS, ...makers, ...workflows, ...from('command'), ...from('skill')];
   }
 
   // ── changing a chat ───────────────────────────────────────────────
@@ -407,7 +421,7 @@ export class ChatEngine {
       const here = pictures.map((p) =>
         p.path === undefined ? p : { ...p, path: join(this.pictureDir(copy.id), basename(p.path)) }
       );
-      cpSync(this.pictureDir(id), this.pictureDir(copy.id), { recursive: true });
+      copyFolderSync(this.pictureDir(id), this.pictureDir(copy.id));
       this.options.base.storage.set(`chat-pictures/${copy.id}/${t.id}`, here);
     }
     return this.summary(copy);
@@ -418,16 +432,13 @@ export class ChatEngine {
     this.stop(id);
     for (const child of chat.agents ?? []) if (this.has(child)) this.remove(child);
     if (chat.tree !== undefined && chat.tree.shared !== true)
-      void this.options
-        .runtimeFor(chat.cwd)
-        .worktrees.remove(chat.tree.id)
-        .catch(() => undefined);
+      void this.removeCopy(this.options.runtimeFor(chat.cwd), chat.tree.id);
     this.live.delete(id);
     this.lastPhoto.delete(id);
     this.awaited.get(id)?.(undefined); // its team goes on without it
     this.undo.remove(id);
-    rmSync(join(this.options.home, 'uploads', id), { recursive: true, force: true });
-    rmSync(this.pictureDir(id), { recursive: true, force: true });
+    dropSync(join(this.options.home, 'uploads', id));
+    dropSync(this.pictureDir(id));
     const { storage, sessions } = this.options.base;
     for (const kind of ['chat-changes', 'chat-offers', 'chat-pictures'])
       for (const key of storage.keys(`${kind}/${id}/`)) storage.delete(key);
@@ -483,7 +494,10 @@ export class ChatEngine {
         const { prompt, shape, seed, from } = blocked;
         return this.pictureTurn(id, runtime, { text, prompt, shape, seed, from, local: true });
       }
-      const { task, skills } = await this.expand(runtime, text);
+      const [, command = '', words = ''] = SLASH.exec(text) ?? [];
+      const workflow = this.workflows.get(command);
+      const { task, skills } =
+        workflow !== undefined ? { task: words.trim(), skills: [] } : await this.expand(runtime, text);
       const uploads = join(this.options.home, 'uploads', id);
       const files = attach(chat.cwd, [...(input.files ?? []), ...mentioned(text, chat.cwd)], {
         uploads,
@@ -493,7 +507,7 @@ export class ChatEngine {
       const model = chat.model ?? runtime.config.defaultModel;
       if (model === undefined) throw new ChatError('model', 'msg.noModel');
       const info = await this.modelInfo(runtime, model);
-      if (skills.length === 0 && this.painters.only(model, info.pictures))
+      if (workflow === undefined && skills.length === 0 && this.painters.only(model, info.pictures))
         return this.pictureTurn(id, runtime, { text, prompt: task }, bytesOf(images), files.names);
       const paints = this.options.pictures?.on === true || this.painters.can(model, info.pictures) === true;
       const sounds = this.options.pictures?.on === true;
@@ -530,6 +544,7 @@ export class ChatEngine {
             sessionId: id,
             model: more.model ?? model,
             ...(more.effort !== undefined ? { effort: more.effort } : {}),
+            ...(more.agent !== undefined ? { agent: more.agent } : {}),
             chat: true,
             worktree: tree !== undefined ? { id: tree.id } : chat.worktree === true,
             maxIterations: MAX_STEPS,
@@ -588,7 +603,12 @@ export class ChatEngine {
             },
           })
         );
-      const run = pass(prompt, { images: blind ? [] : images, effort }).then(async (first): Promise<Verified> => {
+      const seen = { images: blind ? [] : images, effort };
+      const first =
+        workflow !== undefined
+          ? this.steps(id, turn.id, workflow, prompt, pass, seen, abort.signal)
+          : pass(prompt, seen);
+      const run = first.then(async (first): Promise<Verified> => {
         let r = first;
         if (r.ok && this.painters.can(model, info.pictures) === true) this.painters.note(model, { only: false });
         if (!r.ok && r.stopReason === 'error' && work.tools.size === 0 && text !== '' && !text.startsWith('/')) {
@@ -611,8 +631,17 @@ export class ChatEngine {
             abort.signal,
             spend
           );
-        return r.ok && runtime.config.chat.checks
-          ? this.verify(id, turn.id, runtime, tree, info, effort, r, pass, work, abort.signal)
+        // A workflow says itself what each step must do.
+        const compare = runtime.config.chat.compare && workflow === undefined;
+        const missing = compare
+          ? () =>
+              this.missing(id, turn.id, runtime, model, prompt, abort.signal, (response) => {
+                tokens += response.usage.inputTokens + response.usage.outputTokens;
+                this.spend(id, costOf(response), spend);
+              })
+          : undefined;
+        return r.ok && (runtime.config.chat.checks || compare)
+          ? this.verify(id, turn.id, runtime, tree, info, effort, r, pass, work, abort.signal, missing)
           : { r };
       });
       const noteTurn = (failed: boolean): void => {
@@ -655,8 +684,50 @@ export class ChatEngine {
   }
 
   /**
+   * Run a workflow in this chat, one step after another. Stops at a step that fails and at a gate that the user
+   * does not approve. The user decides a gate in every approval mode: the model never sees the question.
+   */
+  private async steps(
+    id: string,
+    turnId: string,
+    workflow: ChatWorkflow,
+    /** What the user wrote after the command, and the files. */
+    words: string,
+    pass: Pass,
+    first: { readonly images: readonly ContentBlock[]; readonly effort: string | undefined },
+    signal: AbortSignal
+  ): Promise<AgentResult> {
+    const steps = stepsOf(workflow);
+    let r: AgentResult = {
+      ok: true,
+      finalText: '',
+      iterations: 0,
+      usage: { inputTokens: 0, outputTokens: 0 },
+      stopReason: 'end',
+    };
+    let images = first.images;
+    for (const [i, step] of steps.entries()) {
+      if ('gate' in step) {
+        const { approvals } = this.options;
+        const go = await approvals.runFor(id, () =>
+          approvals.approver({ kind: 'tool', action: 'gate', target: step.gate }, 'A step of the workflow.')
+        );
+        if (go === false || signal.aborted) return { ...r, ok: false, stopReason: 'cancelled' };
+        continue;
+      }
+      const message = stepText(i + 1, steps.length, renderCommand(step.task, words));
+      this.text(id, turnId, `\n\n${stepTitle(message)}\n\n`);
+      r = await pass(message, { images, effort: first.effort, agent: workflow.agent });
+      if (!r.ok || signal.aborted) return r;
+      images = []; // they are in the chat now
+    }
+    return r;
+  }
+
+  /**
    * After a step that wrote files: run the project's checks and send a failure back to the model. The second
    * failure gets more effort, or the stronger model of `chat.escalateModel`. A fix that passes leaves its lesson.
+   * When work passes, `missing` compares it once with the request, and the model adds what was left out.
    * When the turn changed how the app looks, the model opens the page and sees a screenshot of it.
    */
   private async verify(
@@ -669,12 +740,15 @@ export class ChatEngine {
     first: AgentResult,
     pass: Pass,
     work: Work,
-    signal: AbortSignal
+    signal: AbortSignal,
+    missing: (() => Promise<readonly string[]>) | undefined
   ): Promise<Verified> {
+    const { checks } = runtime.config.chat;
+    let compared = missing === undefined;
     const chat = chatMeta(this.session(id))!;
     const folder = await this.copyFolder(runtime, tree);
     const root = folder === undefined ? runtime.cwd : join(runtime.cwd, folder);
-    const canLook = info.vision !== false && runtime.executor.definitions().some((d) => d.name === 'browser');
+    const canLook = checks && info.vision !== false && runtime.executor.definitions().some((d) => d.name === 'browser');
     let r = first;
     let seen = 0; // writes when the checks last ran
     let failures = 0;
@@ -685,10 +759,12 @@ export class ChatEngine {
     while (r.ok && !signal.aborted && work.writes > seen) {
       seen = work.writes;
       // Only the tests of what this turn changed, when the test runner can find them.
-      const command = checkCommand(
-        root,
-        [...work.paths].map((path) => slashes(relative(root, resolve(root, path))))
-      );
+      const command = checks
+        ? checkCommand(
+            root,
+            [...work.paths].map((path) => slashes(relative(root, resolve(root, path))))
+          )
+        : undefined;
       if (command !== undefined) {
         const result = await this.check(id, turnId, runtime, command, folder, signal);
         if (result === undefined) break; // the user said no to running it
@@ -721,6 +797,16 @@ export class ChatEngine {
           }
         }
       }
+      if (!compared) {
+        compared = true;
+        const parts = await missing!();
+        if (signal.aborted) return { r: { ...r, ok: false, stopReason: 'cancelled' } };
+        if (parts.length > 0) {
+          r = await pass(addMissing(parts), { effort });
+          if (!r.ok) break;
+          if (work.writes > seen) continue; // what it added is checked too
+        }
+      }
       if (!looked && canLook && ([...work.paths].some((path) => UI_FILE.test(path)) || work.shots.length > 0)) {
         looked = true;
         if (work.shots.length === 0) r = await pass(LOOK, { effort });
@@ -731,6 +817,44 @@ export class ChatEngine {
       break;
     }
     return { r };
+  }
+
+  /** A fresh model call that sees the request and the changes, not the model's own story: what is missing? */
+  private async missing(
+    id: string,
+    turnId: string,
+    runtime: UasRuntime,
+    model: string,
+    request: string,
+    signal: AbortSignal,
+    spent: (response: ChatResponse) => void
+  ): Promise<readonly string[]> {
+    // ponytail: work in a git worktree keeps no changes here, so it is not compared; use `git diff` there if needed
+    const changes = this.changes(id, turnId);
+    if (changes.length === 0) return [];
+    const session = this.session(id);
+    const from = chatMeta(session)!.turns.find((t) => t.id === turnId)?.from ?? 0;
+    // "Yes, do it" means nothing without the talk before it.
+    const earlier = session.messages
+      .slice(0, from)
+      .filter((m) => m.role === 'user' || m.role === 'assistant')
+      .flatMap((m) => m.content.flatMap((b) => (b.type === 'text' ? [`${m.role}: ${b.text}`] : [])))
+      .join('\n\n');
+    const items = this.live.get(id)?.turn?.items ?? [];
+    const commands = items.flatMap((i) => (i.type === 'tool' && i.name === 'bash' ? [i.target] : []));
+    const { context = UNKNOWN_CONTEXT } = await this.modelInfo(runtime, model);
+    const text = missingPrompt({ earlier, request, changes, commands, room: Math.floor(context * 0.4 * 3) });
+    try {
+      const response = await runtime.infer({
+        model,
+        signal,
+        messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+      });
+      spent(response);
+      return missingIn(response.content.map((b) => (b.type === 'text' ? b.text : '')).join(''));
+    } catch {
+      return []; // the work itself is done: trouble with the second look must not fail it
+    }
   }
 
   /** The project's checks, as a step of the turn under the chat's own rules. Undefined: it did not run. */
@@ -834,6 +958,9 @@ export class ChatEngine {
     const ids = turns.map((t) => t.id);
     const folder = this.undo.folders(id, ids)[0];
     if (folder !== undefined) throw new ChatError('input', 'msg.undoFolder', { name: relative(chat.cwd, folder) });
+    // First: nothing is put back when one file cannot be.
+    const held = this.undo.held(id, ids);
+    if (held !== undefined) throw new ChatError('file', 'msg.fileHeld', { name: slashes(relative(chat.cwd, held)) });
     const conflicts = this.undo.conflicts(id, ids);
     if (conflicts.length > 0 && !confirm)
       throw new ChatError('changed', 'msg.changedSince', {
@@ -884,7 +1011,13 @@ export class ChatEngine {
     } catch (err) {
       delete live.team;
       for (const child of made.values()) this.remove(child.id);
-      throw err instanceof ChatError ? err : new ChatError('input', 'msg.needsGit', {}, String(err));
+      if (err instanceof ChatError) throw err;
+      const inGit = await git(chat.cwd, ['rev-parse', '--git-dir']).then(
+        () => true,
+        () => false
+      );
+      // Git starts nothing in a copy whose path has more than about 260 letters on Windows.
+      throw new ChatError('input', inGit ? 'msg.noCopy' : 'msg.needsGit', {}, String(err));
     }
     this.save(id, {
       title: chat.title || titleOf(task),
@@ -967,7 +1100,7 @@ export class ChatEngine {
       live.turn!.items = shown.map((change) => ({ type: 'change', change }));
       this.end(parent, turn.id, { tokens: 0, costUsd: 0 }, 'done', undefined);
       this.save(id, { tree: { ...tree, merged: true } });
-      await runtime.worktrees.remove(tree.id).catch(() => undefined);
+      void this.removeCopy(runtime, tree.id); // the merge is done: nobody waits for a slow disk
       this.board(parent);
       return { files: shown.map((c) => c.path) };
     } catch (err) {
@@ -999,7 +1132,7 @@ export class ChatEngine {
   ): Promise<ChatSummary> {
     let tree: AgentTree | undefined;
     if (spec.copy === 'own') {
-      const { id, base } = await runtime.worktrees.createFromNow(`chat-${randomUUID().slice(0, 13)}`);
+      const { id, base } = await runtime.worktrees.createFromNow(newCopyId());
       tree = { id, base, files: 0 };
     } else if (spec.copy !== undefined) {
       const of = chatMeta(this.session(others.get(spec.copy.of)!.id))!.tree!;
@@ -1116,12 +1249,30 @@ export class ChatEngine {
     this.emit(id, { type: 'agents', agents: this.agentRows(chatMeta(this.session(id))!) });
   }
 
+  private readonly removing = new Set<Promise<void>>();
+  private removeCopy(runtime: UasRuntime, id: string): Promise<void> {
+    const done: Promise<void> = runtime.worktrees
+      .remove(id)
+      .catch(() => undefined)
+      .finally(() => this.removing.delete(done));
+    this.removing.add(done);
+    return done;
+  }
+  /** UAS ends only after this: a copy that is half removed leaves its branch, and `git` works in the project. */
+  async copiesRemoved(): Promise<void> {
+    await Promise.all(this.removing);
+  }
+
   /** The copy of an agent. After a merge it is gone: the next message starts a new one. */
   private async freshTree(id: string, runtime: UasRuntime): Promise<AgentTree | undefined> {
     const { tree } = chatMeta(this.session(id))!;
+    await this.copiesRemoved();
     if (tree === undefined || (await runtime.worktrees.get(tree.id)) !== undefined) return tree;
     if (tree.shared === true) return undefined;
-    const made = await runtime.worktrees.createFromNow(tree.id);
+    // The old folder can still be there, when a program had a file of it open: then the copy gets a new name.
+    const made = await runtime.worktrees
+      .createFromNow(tree.id)
+      .catch(() => runtime.worktrees.createFromNow(newCopyId()));
     return this.save(id, { tree: { id: made.id, base: made.base, files: 0 } }).tree;
   }
 
@@ -1645,7 +1796,7 @@ export class ChatEngine {
 
   /** `/skill words` and `/command words`. Other text stays as it is. */
   private async expand(runtime: UasRuntime, text: string): Promise<{ task: string; skills: string[] }> {
-    const m = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text);
+    const m = SLASH.exec(text);
     if (m === null) return { task: text, skills: [] };
     const [, name = '', args = ''] = m;
     const content = await runtime.inherited();
@@ -1713,7 +1864,7 @@ export class ChatEngine {
     this.emit(id, { type: 'tool.finished', turnId, id: event.id, ok, output });
     if (!ok && file !== undefined) this.undo.dropSame(id, turnId, file);
     if (!ok || file === undefined || !existsSync(file)) return;
-    const change = diffFile(target, this.undo.before(id, turnId, file), readFileSync(file, 'utf8'));
+    const change = diffFile(target, this.undo.before(id, turnId, file), textOf(readFileSync(file)));
     // One entry per file: a second edit replaces the first.
     turn.items = [
       ...turn.items.filter((i) => i.type !== 'change' || i.change.path !== target),
@@ -1729,7 +1880,7 @@ export class ChatEngine {
   /** What an edit would do, for the approval card. */
   private preview(file: string, path: string, event: ToolEvent): FileChange | undefined {
     try {
-      const now = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const now = existsSync(file) ? textOf(readFileSync(file)) : undefined;
       const { content, oldText, newText, old_string: old1, new_string: new1 } = event.input as Record<string, unknown>;
       if (event.name === 'write') return diffFile(path, now, String(content ?? ''));
       const from = String(oldText ?? old1 ?? '');
@@ -1751,7 +1902,7 @@ export class ChatEngine {
       kind: a.kind,
       action: a.action,
       target: a.target,
-      risk: high ? 'high' : a.kind === 'file' ? 'low' : 'medium',
+      risk: high ? 'high' : a.kind === 'file' || a.action === 'gate' ? 'low' : 'medium',
       ...(a.kind === 'file' && change !== undefined ? { change } : {}),
     };
   }
@@ -1937,6 +2088,10 @@ export class ChatEngine {
     const items: ChatItem[] = [];
     const pictures = [...this.pictures(session.id, turn.id)];
     for (const m of messages) {
+      if (m.role === 'user') {
+        const title = stepTitle(asText(m).replace(/^user: /, ''));
+        if (title !== undefined) items.push({ type: 'text', text: title });
+      }
       if (m.role !== 'assistant') continue;
       for (const b of m.content) {
         if (b.type === 'text') {
@@ -2012,6 +2167,7 @@ const UNSEEN =
   '(The user added a picture. You cannot see it, but UAS has it. If the user wants it changed, ask for that picture change now, without a question first, and say what must change. If the user asks what it shows, say that you cannot see pictures.)';
 
 /** The title is shown in the notch and in lists: a pasted key must not end up there. */
+const newCopyId = (): string => `chat-${randomUUID().slice(0, 13)}`;
 const titleOf = (text: string): string =>
   String(scrubSecrets(text.replace(/^\/(image|voice|song)\s+/, '').split('\n')[0]!))
     .slice(0, 60)

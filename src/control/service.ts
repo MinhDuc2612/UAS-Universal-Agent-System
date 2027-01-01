@@ -1,24 +1,15 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import {
-  accessSync,
-  constants,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  renameSync,
-  mkdirSync,
-  rmSync,
-  statSync,
-} from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { uptime } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
+import { basename, join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { parseEnvFile, writeEnvValue } from '../infrastructure/config/env-file.js';
 import { UAS_VERSION } from '../runtime/factory.js';
+import { renameSync } from '../infrastructure/files.js';
 
 const info = z.object({
   pid: z.number().int().positive(),
@@ -70,6 +61,24 @@ function alive(pid: number) {
   }
 }
 
+/**
+ * Has another program the number of a UAS that is gone? With Fast Startup, Windows counts `uptime` on over a
+ * shutdown, so the age of the lock does not say it. Windows takes a second for the answer: ask only when it counts.
+ */
+function otherProgram(pid: number): boolean {
+  if (process.platform !== 'win32') return false;
+  try {
+    const list = execFileSync(
+      join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tasklist.exe'),
+      ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+      { encoding: 'utf8', timeout: 10_000, windowsHide: true }
+    );
+    return /^"/m.test(list) && !list.toLowerCase().includes(`"${basename(process.execPath).toLowerCase()}"`);
+  } catch {
+    return false; // Nobody knows: a second UAS must not start.
+  }
+}
+
 // The bound server owns the lock. Concurrent launchers converge on its discovery file.
 export function ownService(home: string, staticDir?: string) {
   const buildId = currentBuildId(staticDir);
@@ -80,7 +89,7 @@ export function ownService(home: string, staticDir?: string) {
     const age = Date.now() - statSync(lock).mtimeMs;
     // In a container every start has the same pid, so our own pid means a crashed run left the lock.
     // A lock from before this computer started (power loss): another program can have that pid now.
-    if ((pid !== process.pid && alive(pid) && age < uptime() * 1000) || (age < 1000 && !pid))
+    if ((pid !== process.pid && alive(pid) && age < uptime() * 1000 && !otherProgram(pid)) || (age < 1000 && !pid))
       throw new ServiceError(
         existsSync(pathFor(home)) ? 'UAS is already running. Run uas stop first.' : 'UAS is starting. Try again.'
       );
@@ -241,7 +250,7 @@ export async function ensureService(
   } = {}
 ): Promise<Connection> {
   const running = await discover(home, Date.now() + 20_000);
-  const deadline = Date.now() + 10_000;
+  let deadline = Date.now() + 10_000;
   let serverMode = !!options.server;
   const staticDir = options.staticDir ?? running?.staticDir;
   if (running) {
@@ -268,9 +277,14 @@ export async function ensureService(
     windowsHide: true,
     env: { ...process.env, HOME: dirname(home), USERPROFILE: dirname(home), UAS_SERVICE_HOME: home },
   });
+  // The first start after an install can be slow: the antivirus of Windows reads every file. A UAS that ends says so.
+  deadline = Date.now() + 60_000;
   let failed = false;
   child.on('error', () => {
     failed = true;
+  });
+  child.on('exit', () => {
+    deadline = Math.min(deadline, Date.now() + 10_000); // perhaps another UAS is just starting
   });
   child.unref();
   while (!failed && Date.now() < deadline) {

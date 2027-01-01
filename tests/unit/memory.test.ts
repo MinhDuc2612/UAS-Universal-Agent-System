@@ -101,7 +101,7 @@ describe('secret scanner (SG-003)', () => {
     expect(findPotentialSecrets('key is sk-abcdefghijklmnop1234')).toContain('provider API key');
     expect(findPotentialSecrets('token ghp_oAbCdEfGhIjKlMnOp')).toContain('GitHub token');
     expect(findPotentialSecrets('-----BEGIN RSA PRIVATE KEY-----')).toContain('private key');
-    expect(findPotentialSecrets('AKIAABCDEFGHIJKLMNOP')).toContain('AWS access key'); // gitleaks:allow (fake)
+    expect(findPotentialSecrets('AKIAABCDEFGHIJKLMNOP')).toContain('AWS access key');
   });
 
   it('returns empty for clean text', () => {

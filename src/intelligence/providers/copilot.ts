@@ -639,7 +639,8 @@ export class CopilotAdapter implements ProviderAdapter {
         ? {
             code: 'network',
             message: deadline.aborted ? 'Copilot timed out' : 'Copilot cancelled',
-            retryable: deadline.aborted,
+            retryable: false,
+            ...(deadline.aborted ? { timedOut: true as const } : {}),
           }
         : runtime.locked
           ? { code: 'invalidRequest', message: runtime.locked, retryable: false }

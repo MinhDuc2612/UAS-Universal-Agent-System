@@ -47,7 +47,7 @@ const pictures = (chat: ChatView): Picture[] =>
 const idle = (id: string) => vi.waitFor(() => expect(engine.view(id).state).toBe('idle'), { timeout: 15_000 });
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'uas-pictures-'));
+  dir = mkdtempSync(join(tmpdir(), 'uas-pictures-Bố-'));
   comfy = join(dir, 'ComfyUI');
   mkdirSync(join(dir, 'work'));
   fakeComfy(dir);

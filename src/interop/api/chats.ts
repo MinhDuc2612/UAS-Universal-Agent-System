@@ -4,6 +4,8 @@
  *   GET    /api/v1/chats?q=&limit=&cwd=
  *   POST   /api/v1/chats                 { cwd?, model?, mode? }
  *   GET    /api/v1/chats/commands?cwd=   everything a `/` can start
+ *   GET    /api/v1/chats/workflows       the workflows that run in a chat; POST keeps one
+ *   DELETE /api/v1/chats/workflows/:command
  *   GET    /api/v1/chats/files?cwd=&q=   file names for the `@` menu
  *   GET    /api/v1/chats/:id
  *   PATCH  /api/v1/chats/:id             { title?, model?, effort?, mode?, pinned?, worktree? }
@@ -25,6 +27,7 @@ import type { ServerResponse } from 'node:http';
 import { join, relative } from 'node:path';
 import type { ChatEngine } from '../../control/chat/engine.js';
 import { z } from 'zod';
+import { ChatWorkflowSchema } from '../../control/chat/workflows.js';
 import { ChatError } from '../../control/chat/error.js';
 import type { Schedules } from '../../control/chat/schedules.js';
 import { mediaOf } from '../../control/chat/picture-models.js';
@@ -153,6 +156,16 @@ export async function chatRoute(
     }
     if (path === '/api/v1/chats/commands' && method === 'GET')
       return ok({ commands: await engine.commands(url.searchParams.get('cwd') ?? home) });
+    if (path === '/api/v1/chats/workflows') {
+      if (method === 'GET') return ok({ workflows: engine.workflows.list() });
+      if (method !== 'POST') return undefined;
+      const spec = ChatWorkflowSchema.safeParse(await body());
+      if (!spec.success) throw new ChatError('input', 'msg.invalid', {}, z.prettifyError(spec.error));
+      return ok({ workflow: engine.workflows.add(spec.data) });
+    }
+    const kept = /^\/api\/v1\/chats\/workflows\/([a-z0-9-]+)$/.exec(path);
+    if (kept !== null)
+      return method === 'DELETE' && engine.workflows.remove(kept[1]!) ? ok({ removed: true }) : undefined;
     if (path === '/api/v1/chats/files' && method === 'GET')
       return ok({ files: findFiles(url.searchParams.get('cwd') ?? home, url.searchParams.get('q') ?? '') });
 

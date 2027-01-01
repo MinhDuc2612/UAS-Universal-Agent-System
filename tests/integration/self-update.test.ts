@@ -11,10 +11,14 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer as createHttp } from 'node:http';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateState } from '../../src/control/chat/contract.js';
+import { newPass, PictureShare } from '../../src/control/chat/share.js';
+import { INSTALLER } from '../../src/control/app-update.js';
 import { SelfUpdate } from '../../src/control/self-update.js';
 import { UasConfigSchema } from '../../src/infrastructure/config/index.js';
 import { UasApiServer } from '../../src/interop/api/server.js';
@@ -178,7 +182,7 @@ it('the Mac app: a newer installer for this Mac, only from the UAS releases', as
   const app = join(dir, 'app');
   mkdirSync(join(app, 'node/bin'), { recursive: true });
   writeFileSync(join(app, 'node/bin/node'), '');
-  const base = 'https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases/download';
+  const base = 'https://github.com/MinhDuc2612/UAS---Universal-Agent-System/releases/download';
   const ask = async (tag: string, url: string, status = 200) => {
     const fetcher = async () =>
       new Response(JSON.stringify({ tag_name: tag, assets: [{ browser_download_url: url }] }), { status });
@@ -190,6 +194,144 @@ it('the Mac app: a newer installer for this Mac, only from the UAS releases', as
   expect(await ask('v0.0.1', good)).toEqual({ changes: 0 });
   expect(await ask('v9.0.0', `https://example.com/${file}`)).toEqual({ changes: 0 });
   expect(await ask('', '', 404)).toEqual({ changes: 0 });
+});
+
+describe('the app of a person who got the installer from the computer that shares', () => {
+  let home: string;
+  let app: string;
+  let installers: string;
+  let pass: string | undefined;
+  let share: PictureShare;
+  let launched: string[][];
+  let port: number;
+  const make = (): SelfUpdate =>
+    (update = new SelfUpdate({
+      root: join(app, 'Contents/Resources/uas'),
+      home,
+      active: () => active,
+      launch: (program, args) => launched.push([program, ...args]),
+      waitMs: 20,
+    }));
+  const offer = (version: string, text: string): void => {
+    mkdirSync(join(installers, version), { recursive: true });
+    writeFileSync(join(installers, version, INSTALLER), text);
+  };
+  const here = (version: string): string => join(home, 'app-update', version, INSTALLER);
+
+  beforeEach(async () => {
+    [home, app, installers] = [join(dir, 'home'), join(dir, 'Ứng dụng', 'UAS.app'), join(dir, 'installers')];
+    [pass, launched] = [newPass(), []];
+    port = await new Promise<number>((done) => {
+      const s = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = s.address() as AddressInfo;
+        s.close(() => done(port));
+      });
+    });
+    share = new PictureShare({
+      pass: () => pass,
+      make: () => Promise.reject(new Error('no pictures here')),
+      installers,
+      address: () => '127.0.0.1',
+      funnel: async () => undefined,
+      port,
+    });
+    await share.check();
+    const uas = join(app, 'Contents/Resources/uas');
+    mkdirSync(join(uas, 'node/bin'), { recursive: true });
+    mkdirSync(join(uas, 'first'));
+    mkdirSync(home);
+    writeFileSync(join(uas, 'node/bin/node'), '');
+    writeFileSync(join(uas, 'first/share.txt'), `${share.code!}\n`);
+  });
+  afterEach(() => share.close());
+
+  it('gets the new version by itself, and installs it at the next start', async () => {
+    await make().auto(true);
+    expect(await update.info()).toMatchObject({ kind: 'app', phase: 'idle' });
+    expect((await update.check()).found).toEqual({ changes: 0 });
+
+    offer('0.0.1', 'old');
+    offer('9.9.0', 'nine');
+    offer('9.10.0', 'ten');
+    await update.auto(false);
+    expect(readFileSync(here('9.10.0'), 'utf8')).toBe('ten');
+    expect((await update.info()).found).toEqual({ changes: 1, notes: ['UAS 9.10.0'] });
+    expect(launched).toEqual([]); // the person works
+
+    active = 1;
+    await make().auto(true);
+    await until((s) => s.phase === 'waiting');
+    expect(launched).toEqual([]);
+    active = 0;
+    await vi.waitFor(() => expect(launched).toHaveLength(1));
+    expect(launched[0]!.join(' ')).toContain(here('9.10.0'));
+    update.close();
+
+    // The old UAS starts again: it did not work. It says so, and does not try for ever.
+    writeFileSync(join(home, 'app-update/log.txt'), 'the disk is full');
+    await make().auto(true);
+    expect(await update.info()).toMatchObject({ phase: 'idle', error: { details: 'the disk is full' } });
+    expect(launched).toHaveLength(1);
+    // The button may try again, and a newer version too.
+    await update.start();
+    await vi.waitFor(() => expect(launched).toHaveLength(2));
+    update.close();
+    offer('9.11.0', 'eleven');
+    await make().auto(false);
+    await make().auto(true);
+    await vi.waitFor(() => expect(launched).toHaveLength(3));
+    expect(launched[2]!.join(' ')).toContain(here('9.11.0'));
+    expect(existsSync(here('9.10.0'))).toBe(false);
+  });
+
+  it('Update now gets it and installs it; an installer that does nothing is an error', async () => {
+    offer('9.0.0', 'nine');
+    expect((await make().check()).found).toEqual({ changes: 1, notes: ['UAS 9.0.0'] });
+    expect((await update.start()).phase).toBe('working');
+    await vi.waitFor(() => expect(launched).toHaveLength(1));
+    expect(await until((s) => s.error !== undefined)).toMatchObject({ phase: 'idle', error: { key: 'update.failed' } });
+  });
+
+  it('half a file is no update, and only the pass gives the file', async () => {
+    offer('9.0.0', 'nine');
+    const url = `http://127.0.0.1:${port}/app/${INSTALLER}`;
+    const key = { authorization: `Bearer ${pass!}` };
+    expect((await fetch(url)).status).toBe(401);
+    expect((await fetch(url.replace(INSTALLER, '..%2F..%2Fsecret'), { headers: key })).status).toBe(404);
+    expect((await fetch(url.replace(INSTALLER, 'UAS-mac-x64.exe'), { headers: key })).status).toBe(404);
+    expect(await (await fetch(url, { headers: key })).text()).toBe('nine');
+
+    // The connection breaks in the middle.
+    share.close();
+    const broken = createHttp((req, res) => {
+      res.writeHead(200, { 'x-uas-version': '9.0.0', 'content-length': 100 });
+      if (req.method === 'HEAD') return void res.end();
+      res.write('nine');
+      setTimeout(() => res.destroy(), 20);
+    });
+    await new Promise<void>((done) => broken.listen(port, '127.0.0.1', done));
+    try {
+      await make().auto(false);
+      expect(existsSync(here('9.0.0'))).toBe(false);
+      expect((await update.info()).found).toBeUndefined();
+      await update.check();
+      await update.start();
+      expect(await until((s) => s.error !== undefined)).toMatchObject({ error: { key: 'update.failed' } });
+      expect(launched).toEqual([]);
+    } finally {
+      broken.close();
+    }
+  });
+
+  it('a code that somebody pasted never brings a program', async () => {
+    offer('9.0.0', 'nine');
+    vi.stubEnv('UAS_SHARE_CODE', share.code!);
+    await rm(join(app, 'Contents/Resources/uas/first'), { recursive: true });
+    await make().auto(true);
+    expect((await update.info()).found).toBeUndefined();
+    expect(existsSync(join(home, 'app-update'))).toBe(false);
+    vi.unstubAllEnvs();
+  });
 });
 
 it('only the owner may update', () => {

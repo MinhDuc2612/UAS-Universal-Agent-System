@@ -33,6 +33,27 @@ jobs:
           git -C reference/ECC checkout -q FETCH_HEAD
 
       - run: npx vitest run --shard=${{ matrix.shard }}/2
+        env:
+          UAS_NET_TESTS: '1' # gets a small repo from GitHub
+
+  pages:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --ignore-scripts # better-sqlite3 brings a finished file, but tries to build
+
+      - run: npm run compile
+
+      - name: Use every page in a real browser
+        run: |
+          npx -w dashboard playwright install chromium
+          npm run dashboard:e2e
 
   service:
     runs-on: windows-latest

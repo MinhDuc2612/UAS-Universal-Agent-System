@@ -273,6 +273,26 @@ export function nextNet(prev: NetSample | undefined, totals: NetTotals, at: numb
 // ponytail: one baseline for every caller of detectHardware; per-client baselines if two pollers ever disagree.
 let lastNet: NetSample | undefined;
 
+/** Windows `netstat -e`: the first row with two numbers is the bytes. The words are in the language of Windows. */
+export function parseNetstatE(text: string): NetTotals | undefined {
+  const row = /\s(\d+)\s+(\d+)\s*$/m.exec(text);
+  return row === null ? undefined : { rx: Number(row[1]), tx: Number(row[2]) };
+}
+
+let lastCpu = { at: 0, idle: 0, total: 0, load: 0 };
+/** Windows has no load average (Node.js says 0). This is how many cores worked since the last look. */
+function windowsLoad(): number {
+  const at = Date.now();
+  if (at - lastCpu.at < 1000) return lastCpu.load;
+  const list = cpus();
+  const idle = list.reduce((sum, c) => sum + c.times.idle, 0);
+  const total = list.reduce((sum, c) => sum + Object.values(c.times).reduce((a, b) => a + b, 0), 0);
+  const all = total - lastCpu.total;
+  const load = all > 0 ? list.length * Math.max(0, 1 - (idle - lastCpu.idle) / all) : 0;
+  lastCpu = { at, idle, total, load };
+  return load;
+}
+
 /** macOS `pmset -g therm`: `hot` when macOS limits the CPU or records a heat warning. */
 export function parsePmsetTherm(text: string | undefined): 'normal' | 'hot' | undefined {
   if (!text) return undefined;
@@ -528,7 +548,9 @@ export async function detectHardware(options: DetectOptions = {}): Promise<Hardw
       ? run('netstat', ['-ib']).then((t) => (t !== undefined ? parseNetstat(t) : undefined))
       : platform === 'linux'
         ? readFile('/proc/net/dev', 'utf8').then(parseProcNetDev, () => undefined)
-        : undefined,
+        : platform === 'win32'
+          ? run('netstat', ['-e']).then((t) => (t !== undefined ? parseNetstatE(t) : undefined))
+          : undefined,
     platform === 'darwin' ? run('pmset', ['-g', 'therm']) : undefined,
     statfs(homedir()).then(
       (s) => ({ totalBytes: s.blocks * s.bsize, freeBytes: s.bavail * s.bsize }),
@@ -547,7 +569,7 @@ export async function detectHardware(options: DetectOptions = {}): Promise<Hardw
     cpu: {
       model: cpuList[0]?.model.trim() ?? 'unknown',
       cores: cpuList.length,
-      load1: loadavg()[0] ?? 0,
+      load1: platform === 'win32' ? windowsLoad() : (loadavg()[0] ?? 0),
       ...known('temperatureC', temperatureC),
     },
     gpus: apple

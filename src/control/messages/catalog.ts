@@ -19,12 +19,18 @@ export function describeError(error: unknown, step: string, t: ReadMessage): Not
     message?: unknown;
     retryable?: unknown;
     usageUrl?: unknown;
+    brokeOff?: unknown;
+    timedOut?: unknown;
   };
   const status = e.status ?? e.statusCode;
   const code = e.code;
   const usage = typeof e.usageUrl === 'string' && pages.has(e.usageUrl) ? e.usageUrl : undefined;
   const chat = step === 'chat';
-  const busy = chat && e.retryable === true && (code === 'server' || code === 'network' || code === 'rateLimit');
+  const busy =
+    chat &&
+    (e.retryable === true || e.timedOut === true) &&
+    e.brokeOff !== true &&
+    (code === 'server' || code === 'network' || code === 'rateLimit');
   const id =
     usage || (chat && code === 'rateLimit' && !busy)
       ? 'limit'

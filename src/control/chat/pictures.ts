@@ -187,7 +187,10 @@ export function recipe(job: Pick<PictureJob, 'prompt' | 'shape' | 'big' | 'seed'
 
 export const isComfy = (folder: string): boolean => existsSync(join(folder, 'main.py')) && python(folder) !== undefined;
 const python = (folder: string): string | undefined =>
-  ['.venv/bin/python', 'venv/bin/python', '.venv/Scripts/python.exe', 'venv/Scripts/python.exe']
+  [
+    ...['.venv/bin/python', 'venv/bin/python', '.venv/Scripts/python.exe', 'venv/Scripts/python.exe'],
+    '../python_embeded/python.exe', // the portable ComfyUI for Windows, spelled like that
+  ]
     .map((p) => join(folder, p))
     .find((p) => existsSync(p));
 
@@ -362,7 +365,7 @@ export class PictureStudio {
     const port = await freePort();
     const log = openSync(this.path('comfy.log'), 'w', 0o600);
     // No keys of UAS in its environment.
-    const { PATH, HOME, TMPDIR, LANG, SYSTEMROOT, USERPROFILE } = process.env;
+    const { PATH, HOME, TMPDIR, LANG, SYSTEMROOT, USERPROFILE, TEMP, TMP } = process.env;
     const child = spawn(
       python(folder)!,
       [
@@ -378,7 +381,8 @@ export class PictureStudio {
       {
         cwd: folder,
         stdio: ['ignore', log, log],
-        env: { PATH, HOME, TMPDIR, LANG, SYSTEMROOT, USERPROFILE, PYTHONDONTWRITEBYTECODE: '1' },
+        windowsHide: true,
+        env: { PATH, HOME, TMPDIR, LANG, SYSTEMROOT, USERPROFILE, TEMP, TMP, PYTHONDONTWRITEBYTECODE: '1' },
       }
     );
     closeSync(log);
@@ -402,7 +406,7 @@ export class PictureStudio {
     throw new PlainError(sound !== undefined ? 'snd.failed' : 'pic.failed', {}, this.logEnd());
   }
 
-  /** UAS was killed before: its ComfyUI may still be there and hold the memory. */
+  /** UAS was killed before: its ComfyUI may still be there and hold the memory. Windows ends it with UAS. */
   private endOld(): void {
     try {
       const pid = Number(readFileSync(this.path('pid'), 'utf8'));

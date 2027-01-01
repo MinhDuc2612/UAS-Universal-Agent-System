@@ -20,7 +20,7 @@ import { apiBase, OpenAIAdapter, type OpenAIOptions } from './openai.js';
 import { effortsFor } from './effort.js';
 import { detectProfile } from './capabilities.js';
 import { defaultFetch, saysPictures, type FetchFn } from './http.js';
-import type { ProviderAuth } from './auth.js';
+import { ApiKeyAuth, type ProviderAuth } from './auth.js';
 
 export interface CustomEndpointOptions {
   /** Provider id for the router. Defaults to `custom`. */
@@ -57,6 +57,7 @@ export class CustomEndpointAdapter implements ProviderAdapter {
   private readonly inner: OpenAIAdapter;
   private readonly baseUrl: string;
   private readonly fetch: FetchFn;
+  private readonly auth: ProviderAuth | undefined;
   private readonly modelMap: Partial<Record<UasId, UasId>>;
   /** The fixed model list, when the provider offers only these. */
   private readonly allow: readonly UasId[] | undefined;
@@ -69,6 +70,7 @@ export class CustomEndpointAdapter implements ProviderAdapter {
     this.name = options.name ?? 'Custom endpoint';
     this.baseUrl = options.baseUrl ? apiBase(options.baseUrl) : '';
     this.fetch = options.fetch ?? defaultFetch;
+    this.auth = options.auth ?? (options.apiKey !== undefined ? new ApiKeyAuth(options.apiKey) : undefined);
     this.allow = options.models;
     this.modelMap = options.modelMap ?? {};
     const innerOptions: OpenAIOptions = {
@@ -91,7 +93,10 @@ export class CustomEndpointAdapter implements ProviderAdapter {
     if (this.allow !== undefined) return this.allow.map((id) => this.toModelInfo(id));
     if (this.baseUrl.length === 0) return this.modelCache;
     try {
-      const res = await this.fetch(`${this.baseUrl}/models`, { signal: AbortSignal.timeout(10_000) });
+      const res = await this.fetch(`${this.baseUrl}/models`, {
+        ...(this.auth !== undefined ? { headers: this.auth.headers() } : {}),
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as OpenAIModelsResponse;
       const models = (data.data ?? []).map((m) => ({ ...this.toModelInfo(m.id), ...saysPictures(m) }));

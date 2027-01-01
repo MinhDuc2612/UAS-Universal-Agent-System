@@ -84,6 +84,18 @@ export interface ParsedArgs {
  * Parse argv (after `uas <command>`). Supports `--flag value`, `--flag=value`,
  * and bare `--flag` (boolean). Everything else is a positional.
  */
+/**
+ * Flags that are only on or off. They never take the next word: in `uas run --yes "the task"` the task is not
+ * the value of `--yes`. A test checks this list against the code. Not here: `--server` and `--status`, which take
+ * a value in some commands (`uas worker --server <url>`); the commands where they are on/off take no words.
+ */
+export const SWITCHES: ReadonlySet<string> = new Set(
+  (
+    'all allow-edits allow-remote background child desktop dry-run errors fail-open fix force help json list ' +
+    'release restart run service verbose versions worktree yes'
+  ).split(' ')
+);
+
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   const positionals: string[] = [];
   const flags = new Map<string, string | boolean>();
@@ -96,7 +108,7 @@ export function parseArgs(argv: readonly string[]): ParsedArgs {
       } else {
         const name = arg.slice(2);
         const next = argv[i + 1];
-        if (next !== undefined && !next.startsWith('--')) {
+        if (next !== undefined && !next.startsWith('--') && !SWITCHES.has(name)) {
           flags.set(name, next);
           i++;
         } else {

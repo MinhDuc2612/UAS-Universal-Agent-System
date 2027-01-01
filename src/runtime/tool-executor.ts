@@ -17,6 +17,8 @@ import { matchGlob, type Operation, type PermissionChecker, type PermissionDecis
 import type { Sandbox } from '../security/sandbox.js';
 import type { AuditLog } from '../security/audit-log.js';
 import type { PolicyEngine } from '../security/policy-engine.js';
+import { nativePath } from '../security/programs.js';
+import { encodingOf, textOf } from '../infrastructure/text-file.js';
 import { decideMode, namesSecretFile, secretFile, type ApprovalMode } from '../security/approval-mode.js';
 
 /** Result of a single tool invocation. */
@@ -77,7 +79,8 @@ function str(input: Record<string, unknown>, key: string): string | undefined {
 }
 
 function num(input: Record<string, unknown>, key: string): number | undefined {
-  const v = input[key];
+  // Models also send a number as text: "60000".
+  const v = typeof input[key] === 'string' && input[key].trim() !== '' ? Number(input[key]) : input[key];
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 }
 
@@ -114,10 +117,15 @@ const MAX_SEARCH_RESULTS = 500;
 /** read — read a file's contents (relative to root). */
 const readTool: Tool = {
   name: 'read',
-  description: 'Read the contents of a file. `path` is relative to the project root.',
+  description:
+    'Read the contents of a file. `path` is relative to the project root. For a big file, read a part with `offset` and `limit`.',
   parameters: {
     type: 'object',
-    properties: { path: { type: 'string', description: 'File path relative to the project root.' } },
+    properties: {
+      path: { type: 'string', description: 'File path relative to the project root.' },
+      offset: { type: 'number', description: 'First line to read, from 1 (optional).' },
+      limit: { type: 'number', description: 'How many lines to read (optional).' },
+    },
     required: ['path'],
   },
   operation: (input) => ({ kind: 'file', target: str(input, 'path') ?? '', action: 'read' }),
@@ -126,8 +134,17 @@ const readTool: Tool = {
     if (path === undefined) return { ok: false, output: '', error: 'read: `path` is required' };
     try {
       const abs = ctx.sandbox.resolveExistingWithinRoot(path);
-      const content = await readFile(abs, 'utf8');
-      return { ok: true, output: content };
+      const content = textOf(await readFile(abs));
+      const [offset, limit] = [num(input, 'offset'), num(input, 'limit')];
+      if (offset === undefined && limit === undefined) return { ok: true, output: content };
+      const lines = content.split('\n');
+      const from = Math.max(1, Math.floor(offset ?? 1));
+      if (from > lines.length) return { ok: false, output: '', error: `read: the file has only ${lines.length} lines` };
+      const part = lines.slice(from - 1, limit === undefined ? undefined : from - 1 + Math.max(1, Math.floor(limit)));
+      return {
+        ok: true,
+        output: `[lines ${from} to ${from + part.length - 1} of ${lines.length}]\n${part.join('\n')}`,
+      };
     } catch (err) {
       return { ok: false, output: '', error: `read failed: ${String(err)}` };
     }
@@ -167,7 +184,7 @@ const writeTool: Tool = {
 const editTool: Tool = {
   name: 'edit',
   description:
-    'Replace `oldText` with `newText` in a file. `path` is relative to the project root. `replaceAll` replaces every occurrence.',
+    'Replace `oldText` with `newText` in a file. `path` is relative to the project root. `oldText` must be in the file only once; `replaceAll` replaces every occurrence.',
   parameters: {
     type: 'object',
     properties: {
@@ -189,7 +206,8 @@ const editTool: Tool = {
     if (oldText === '') return { ok: false, output: '', error: 'edit: `oldText` must not be empty' };
     try {
       const abs = ctx.sandbox.resolveExistingWithinRoot(path);
-      const original = await readFile(abs, 'utf8');
+      const data = await readFile(abs);
+      const original = textOf(data);
       if (original.includes('\r\n') && !/(?<!\r)\n/.test(original)) {
         // A file from Windows, and models write `\n`: keep the line ends of the file.
         [oldText, newText] = [oldText, newText].map((t) => t.replace(/\r?\n/g, '\r\n')) as [string, string];
@@ -197,10 +215,17 @@ const editTool: Tool = {
       if (!original.includes(oldText)) {
         return { ok: false, output: '', error: 'edit: `oldText` not found in file' };
       }
+      const times = original.split(oldText).length - 1;
+      if (times > 1 && !replaceAll)
+        return {
+          ok: false,
+          output: '',
+          error: `edit: \`oldText\` is in the file ${times} times. Add more lines around it, or set \`replaceAll\`.`,
+        };
       // A function replacer keeps `newText` literal: a string replacer would
       // expand `$$`, `$&`, `$'` (common in shell code) and corrupt the file.
       const updated = replaceAll ? original.split(oldText).join(newText) : original.replace(oldText, () => newText!);
-      await writeFile(abs, updated, 'utf8');
+      await writeFile(abs, updated, encodingOf(data));
       return { ok: true, output: `Edited ${path}` };
     } catch (err) {
       return { ok: false, output: '', error: `edit failed: ${String(err)}` };
@@ -212,14 +237,20 @@ const editTool: Tool = {
 const bashTool: Tool = {
   name: 'bash',
   description:
-    'Run a shell command inside the sandbox. The command is confined to the project root and refuses to run without an isolation backend.' +
-    (process.platform === 'win32' ? ' This is Git Bash on Windows. Write paths as C:/Users/name.' : ''),
+    'Run a shell command inside the sandbox. The command is confined to the project root and refuses to run without an isolation backend. It gets no keyboard input. End a server with ` &` to go on while it runs.' +
+    (process.platform === 'win32'
+      ? ' This is Git Bash on Windows. Write paths as C:/Users/name, and the switches of Windows programs with two slashes: `taskkill //F`.'
+      : ''),
   parameters: {
     type: 'object',
     properties: {
       command: { type: 'string', description: 'Shell command to run.' },
       cwd: { type: 'string', description: 'Working directory relative to the project root (optional).' },
-      timeoutMs: { type: 'number', description: 'Timeout in milliseconds (optional).' },
+      timeoutMs: {
+        type: 'number',
+        description:
+          'Time limit in milliseconds (optional). Default: 2 minutes in a chat, else 10 minutes. The command is stopped after it.',
+      },
     },
     required: ['command'],
   },
@@ -248,6 +279,17 @@ const bashTool: Tool = {
   },
 };
 
+/** `*.{ts,md}` as `*.ts` and `*.md`: the glob of the rules has no braces. */
+function braces(pattern: string): string[] {
+  const m = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(pattern);
+  return m === null || pattern.length > 1_000
+    ? [pattern]
+    : m[2]!
+        .split(',')
+        .flatMap((part) => braces(`${m[1]}${part}${m[3]}`))
+        .slice(0, 100);
+}
+
 /** search — find files matching a glob (relative to root). */
 const searchTool: Tool = {
   name: 'search',
@@ -259,13 +301,19 @@ const searchTool: Tool = {
   },
   operation: (input) => ({ kind: 'file', target: str(input, 'pattern') ?? '', action: 'read' }),
   async execute(input, ctx) {
-    const pattern = str(input, 'pattern');
+    const windows = process.platform === 'win32';
+    const given = str(input, 'pattern');
+    const pattern = windows && given !== undefined ? nativePath(given.replaceAll('\\', '/')) : given;
     if (pattern === undefined) return { ok: false, output: '', error: 'search: `pattern` is required' };
     try {
+      const base = [ctx.root, await realpath(ctx.root)].map((r) => r.split(sep).join('/').replace(/\/?$/, '/'));
+      const low = (s: string): string => (windows ? s.toLowerCase() : s);
+      const own = base.find((r) => low(pattern).startsWith(low(r)));
+      const patterns = braces(own === undefined ? pattern.replace(/^(\.\/)+/, '') : pattern.slice(own.length));
       const files = await walkFiles(ctx.root, ctx.signal);
       const matches = files
         .map((f) => relative(ctx.root, f).split(sep).join('/'))
-        .filter((rel) => matchGlob(pattern, rel) && (ctx.canRead?.(rel) ?? true))
+        .filter((rel) => patterns.some((p) => matchGlob(p, rel)) && (ctx.canRead?.(rel) ?? true))
         .slice(0, MAX_SEARCH_RESULTS);
       return { ok: true, output: matches.length > 0 ? matches.join('\n') : 'No files matched.' };
     } catch (err) {
@@ -293,7 +341,9 @@ const grepTool: Tool = {
     if (pattern === undefined) return { ok: false, output: '', error: 'grep: `pattern` is required' };
     let regex: RegExp;
     try {
-      regex = new RegExp(pattern);
+      // `(?i)` at the start is how grep, Python and Rust say "any case".
+      const anyCase = pattern.startsWith('(?i)');
+      regex = new RegExp(anyCase ? pattern.slice(4) : pattern, anyCase ? 'i' : '');
     } catch (err) {
       return { ok: false, output: '', error: `grep: invalid regex: ${String(err)}` };
     }
@@ -316,11 +366,11 @@ const grepTool: Tool = {
         if (secretFile.test(rel) || !(ctx.canRead?.(rel) ?? true)) continue;
         let content: string;
         try {
-          content = await readFile(file, 'utf8');
+          content = textOf(await readFile(file));
         } catch {
           continue; // binary or unreadable
         }
-        const rows = content.split('\n');
+        const rows = content.split(/\r?\n/); // `$` must find the end of a line in a file from Windows too
         for (let i = 0; i < rows.length; i++) {
           if (regex.test(rows[i]!)) {
             lines.push(`${rel}:${i + 1}:${rows[i]!.trim()}`);

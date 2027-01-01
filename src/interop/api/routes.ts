@@ -47,6 +47,14 @@ export const API_ROUTES: readonly ApiRoute[] = [
     body: { cwd: '/path/to/project' },
   },
   { method: 'GET', path: '/api/v1/chats/commands?cwd=', summary: 'Everything a / can start in a chat (owner)' },
+  { method: 'GET', path: '/api/v1/chats/workflows', summary: 'Workflows that run in a chat by /name (owner)' },
+  {
+    method: 'POST',
+    path: '/api/v1/chats/workflows',
+    summary: 'Keep a workflow as a chat command (owner)',
+    body: { name: 'plan-build', stages: [{ kind: 'fanOut', tasks: ['Write a plan'] }] },
+  },
+  { method: 'DELETE', path: '/api/v1/chats/workflows/:command', summary: 'Remove a workflow from the chats (owner)' },
   { method: 'GET', path: '/api/v1/chats/files?cwd=&q=', summary: 'File names for the @ menu (owner)' },
   { method: 'GET', path: '/api/v1/chats/:id', summary: 'One chat with all its turns (owner)' },
   {
@@ -168,6 +176,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/v1/approvals/:id', summary: 'Answer an approval', body: { decision: 'approve' } },
   { method: 'GET', path: '/api/v1/models', summary: 'Models of every provider, and the price table' },
   { method: 'GET', path: '/api/v1/models/hub', summary: 'Model hub: installed and suggested local models' },
+  { method: 'POST', path: '/api/v1/models/chat', summary: 'One model answer for another program, as SSE (owner)' },
   { method: 'POST', path: '/api/v1/models/ollama/pull', summary: 'Download an Ollama model (admin)' },
   { method: 'GET', path: '/api/v1/models/ollama/pull', summary: 'Ollama download progress' },
   { method: 'GET', path: '/api/v1/plugins', summary: 'Plugins and what each one added' },

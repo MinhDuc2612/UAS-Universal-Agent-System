@@ -9,10 +9,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { LOW_END_CONTEXT_TOKENS, lowEndProfile, pickModel } from '../../../src/intelligence/model-hub/low-end.js';
 import type { HardwareInfo } from '../../../src/intelligence/model-hub/hardware.js';
 import { UasConfigSchema } from '../../../src/infrastructure/config/index.js';
-import { createRuntime } from '../../../src/runtime/factory.js';
+import { createRuntime, lowEndContextCap } from '../../../src/runtime/factory.js';
 import { createStorage } from '../../../src/runtime/storage/index.js';
+import { DEFAULT_MODEL, ModelRouter } from '../../../src/intelligence/providers/router.js';
 import { mockProvider, textResponse } from '../runtime/mock-provider.js';
-import type { ChatRequest } from '../../../src/intelligence/providers/interface.js';
+import type { ChatRequest, ProviderAdapter } from '../../../src/intelligence/providers/interface.js';
 
 const GIB = 1024 ** 3;
 const hw = (ram: number, cores: number, vram?: number): HardwareInfo => ({
@@ -99,6 +100,25 @@ describe('IN-019 in the runtime', () => {
     }
   });
 
+  it('passes the limit for one answer (config maxAnswerTokens) to the model of a task run', async () => {
+    const requests: ChatRequest[] = [];
+    for (const extra of [{}, { maxAnswerTokens: 32_000 }]) {
+      const runtime = createRuntime({
+        provider: mockProvider({ responses: [textResponse('ok')], onCall: (r) => requests.push(r) }),
+        cwd: root,
+        config: UasConfigSchema.parse({ homeDir: join(root, 'home'), storage: { backend: 'memory' }, ...extra }),
+        storage: createStorage({ backend: 'memory' }),
+        memoryRoot: join(root, 'memory'),
+      });
+      try {
+        await runtime.runTask({ task: 'hi', model: 'cloud' });
+      } finally {
+        runtime.close();
+      }
+    }
+    expect(requests.map((r) => r.maxTokens)).toEqual([undefined, 32_000]);
+  });
+
   it('refuses a model that cannot fit instead of running out of memory', async () => {
     const { runtime, budget, add } = runtimeWith([]);
     add('huge:70b', budget * 3);
@@ -107,5 +127,30 @@ describe('IN-019 in the runtime', () => {
     } finally {
       runtime.close();
     }
+  });
+
+  it('caps the context only when a model on this machine may answer', () => {
+    const provider = (id: string) => ({ ...mockProvider({ responses: [] }), id }) as unknown as ProviderAdapter;
+    const router = new ModelRouter({
+      strict: true,
+      rules: [
+        { match: /^cloud$/, provider: 'nim' },
+        { match: /^backup$/, provider: 'nim', fallback: [{ provider: 'ollama', model: 'fits:4b' }] },
+        { match: /:/, provider: 'ollama' },
+      ],
+      defaultModel: 'cloud',
+    })
+      .register(provider('nim'))
+      .register(provider('ollama'));
+    const config = UasConfigSchema.parse({
+      providers: { nim: { baseUrl: 'https://cloud.example/v1' }, ollama: { baseUrl: 'http://127.0.0.1:9' } },
+    });
+    const cap = (model: string, profile = lowEndProfile(hw(8, 4))) => lowEndContextCap(profile, router, config, model);
+    expect(cap('cloud')).toBeUndefined();
+    expect(cap(DEFAULT_MODEL)).toBeUndefined();
+    expect(cap('backup')).toBe(LOW_END_CONTEXT_TOKENS);
+    expect(cap('fits:4b')).toBe(LOW_END_CONTEXT_TOKENS);
+    expect(cap('nobody')).toBe(LOW_END_CONTEXT_TOKENS);
+    expect(cap('fits:4b', lowEndProfile(hw(32, 12)))).toBeUndefined();
   });
 });

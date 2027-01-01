@@ -43,6 +43,7 @@ import type { ChatMessage } from '../../intelligence/providers/interface.js';
 import type { AgentResult } from '../../runtime/agent-loop.js';
 import { copilotStatus } from '../../runtime/provider-settings.js';
 import { customProviderIdProblem, providerEndpoint, resolveHomeDir, type UasRuntime } from '../../runtime/factory.js';
+import { workFolder } from '../../security/programs.js';
 import { isLocalDestination } from '../../security/residency.js';
 import { detectHardware } from '../../infrastructure/resource-cost/hardware.js';
 import {
@@ -140,8 +141,18 @@ import { WorkItems } from '../../runtime/work-items.js';
 import { adminRoute, type AdminContext, type AdminHandler } from './admin.js';
 import { capabilityRoute } from './capabilities.js';
 import { createStore, storeRoute } from './store.js';
+import { lend, LendSchema, MAX_LEND_BYTES } from './lend.js';
 import { chatRoute, scheduleRoute } from './chats.js';
 import { findComfy, isComfy, PictureStudio } from '../../control/chat/pictures.js';
+import { PHONE_PASS, PhoneDoor, phoneMay } from './phone.js';
+import {
+  newRelayCode,
+  newRelayKey,
+  PHONE_RELAY_CODE,
+  PHONE_RELAY_KEY,
+  RelayBridge,
+  type RelayBridgeOptions,
+} from './relay.js';
 import { newPass, PictureShare, readCode, SHARE_CODE, SHARE_PASS } from '../../control/chat/share.js';
 import { ChatEngine } from '../../control/chat/engine.js';
 import { Schedules } from '../../control/chat/schedules.js';
@@ -177,6 +188,10 @@ export interface ApiServerOptions {
   readonly host?: string;
   /** Bind port. 0 lets the OS pick a free port (used by tests). */
   readonly port?: number;
+  /** For tests: where the door for the phone is, in place of the Tailscale address. */
+  readonly phoneAt?: { readonly address?: () => string | undefined; readonly port?: number };
+  /** For tests: where the bridge for the phone goes, in place of `.env`. */
+  readonly relayAt?: RelayBridgeOptions;
   /** When set, every /api/v1 request requires `Authorization: Bearer <key>`. */
   readonly apiKey?: string;
   /**
@@ -280,7 +295,7 @@ async function gitInfo(cwd: string): Promise<{
   worktrees: { path: string; head?: string; branch?: string; detached?: boolean }[];
 } | null> {
   try {
-    const opts = { cwd, timeout: 3000, windowsHide: true };
+    const opts = { cwd: workFolder(cwd), timeout: 3000, windowsHide: true };
     const branch = (await execFileAsync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], opts)).stdout.trim();
     const raw = (await execFileAsync('git', ['worktree', 'list', '--porcelain'], opts)).stdout;
     const worktrees = raw
@@ -498,13 +513,15 @@ export class UasApiServer {
   private readonly port: number;
   private readonly apiKey: string | undefined;
   private readonly staticDir: string | undefined;
+  private readonly phoneAt: ApiServerOptions['phoneAt'];
+  private readonly relayAt: ApiServerOptions['relayAt'];
   private readonly summaries = new ServiceEvents();
   private readonly stopService: ApiServerOptions['stopService'];
   private stopping = false;
   private store: Store | undefined;
   private engine: ChatEngine | undefined;
   private readonly schedules: Schedules;
-  private readonly update = new SelfUpdate({ active: () => this.activeTasks() });
+  private readonly update: SelfUpdate;
   private pool: RuntimePool | undefined;
   private readonly tasks = new Map<string, ActiveTask>();
   private readonly approvals: ApprovalQueue | undefined;
@@ -557,6 +574,7 @@ export class UasApiServer {
     this.freeBytes = options.freeBytes;
     this.approvals = options.approvals;
     this.configDir = options.configDir ?? join(homedir(), '.uas');
+    this.update = new SelfUpdate({ active: () => this.activeTasks(), home: this.configDir });
     this.cloudRun = options.cloudRun;
     this.subscriptions =
       options.subscriptionSessions ??
@@ -596,12 +614,16 @@ export class UasApiServer {
     this.port = options.port ?? 0;
     this.apiKey = options.apiKey === '' ? undefined : options.apiKey;
     this.staticDir = options.staticDir;
-    this.server = createServer((req, res) => {
-      this.handle(req, res).catch((err) => {
-        const status = err instanceof HttpError || err instanceof IdentityError ? err.status : 500;
-        if (!res.headersSent) sendJson(res, status, { error: err instanceof Error ? err.message : String(err) });
-        else res.end();
-      });
+    this.phoneAt = options.phoneAt;
+    this.relayAt = options.relayAt;
+    this.server = createServer((req, res) => this.answer(req, res));
+  }
+
+  private answer(req: IncomingMessage, res: ServerResponse, phone = false): void {
+    this.handle(req, res, phone).catch((err) => {
+      const status = err instanceof HttpError || err instanceof IdentityError ? err.status : 500;
+      if (!res.headersSent) sendJson(res, status, { error: err instanceof Error ? err.message : String(err) });
+      else res.end();
     });
   }
 
@@ -654,6 +676,11 @@ export class UasApiServer {
       this.server.listen(this.port, this.host, () => resolvePromise());
     });
     if (this.identity === undefined)
+      this.phone = new PhoneDoor((req, res) => this.answer(req, res, true), this.phoneAt);
+    // Through the site nobody needs Tailscale: the phone door has two ways in.
+    if (this.identity === undefined)
+      this.relay = new RelayBridge((req, res) => this.answer(req, res, true), this.relayAt);
+    if (this.identity === undefined)
       this.share = new PictureShare({
         pass: () => process.env[SHARE_PASS],
         make: async (...job) => {
@@ -661,6 +688,7 @@ export class UasApiServer {
           if (!this.pictures().on || this.pictures().there) throw new PlainError('pic.off');
           return this.pictures().make(...job);
         },
+        installers: join(this.configDir, 'installers'),
       });
     const address = this.server.address() as AddressInfo | null;
     // The auto Store looks a minute after the start, then once an hour (it asks the model at most once a week).
@@ -669,6 +697,10 @@ export class UasApiServer {
       setInterval(() => this.autoPass(), HOUR_MS),
       setInterval(() => void (this.stopping || this.schedules.tick().catch(() => {})), 20_000)
     );
+    if (this.identity === undefined && this.stopService !== undefined) {
+      void this.update.auto(true);
+      this.autoTimers.push(setInterval(() => void this.update.auto(false), HOUR_MS));
+    }
     for (const timer of this.autoTimers) timer.unref();
     return address?.port ?? 0;
   }
@@ -696,8 +728,11 @@ export class UasApiServer {
     await this.ollamaPulls.close();
     this.store?.close();
     this.share?.close();
+    this.phone?.close();
+    this.relay?.close();
     this.studio?.close();
     this.engine?.close();
+    await this.engine?.copiesRemoved();
     this.pool?.close();
     this.approvals?.close();
     for (const task of this.tasks.values()) {
@@ -730,6 +765,9 @@ export class UasApiServer {
   }
   /** Pictures for another computer. Not on a company server: many people use that one. */
   private share: PictureShare | undefined;
+  private phone: PhoneDoor | undefined;
+  /** The bridge for the phone through the UAS site. */
+  private relay: RelayBridge | undefined;
 
   /** Chats need someone who answers questions, so there is no engine without the approval queue. */
   private chats(): ChatEngine | undefined {
@@ -809,6 +847,11 @@ export class UasApiServer {
     }
     if (this.identity === undefined || !header.startsWith('Bearer ')) return undefined;
     return this.identity.authenticate(header.slice(7));
+  }
+
+  /** The phone acts for the owner, with its own pass only. */
+  private phoneOwner(req: IncomingMessage): Principal | undefined {
+    return this.phone?.knows(req.headers.authorization) === true ? { user: LOCAL_ADMIN, via: 'bootstrap' } : undefined;
   }
 
   /** The runtime for a task: the workspace's own project when it has one (shared projects). */
@@ -941,9 +984,10 @@ export class UasApiServer {
    * web page posting to the API). A POST must be JSON, so a cross-site page
    * cannot send it without a CORS preflight, which this server never grants.
    */
-  private refuseBrowserAttack(req: IncomingMessage, method: string): HttpError | undefined {
+  private refuseBrowserAttack(req: IncomingMessage, method: string, phone: boolean): HttpError | undefined {
     const host = req.headers.host ?? '';
-    if (this.apiKey === undefined && this.identity === undefined && !LOOPBACK.has(hostnameOf(host))) {
+    // The phone always needs its pass.
+    if (!phone && this.apiKey === undefined && this.identity === undefined && !LOOPBACK.has(hostnameOf(host))) {
       return new HttpError(403, `Host "${host}" is not allowed`);
     }
     const origin = req.headers.origin;
@@ -964,7 +1008,7 @@ export class UasApiServer {
     return undefined;
   }
 
-  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  private async handle(req: IncomingMessage, res: ServerResponse, phone: boolean): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname;
     const method = req.method ?? 'GET';
@@ -973,7 +1017,7 @@ export class UasApiServer {
     // cannot apply; the XML signature, the request id, and the login cookie protect it.
     if (path === '/auth/saml/acs' && method === 'POST') return this.handleSaml(req, res, path);
 
-    const refused = this.refuseBrowserAttack(req, method);
+    const refused = this.refuseBrowserAttack(req, method, phone);
     if (refused !== undefined) return sendJson(res, refused.status, { error: refused.message });
 
     if (this.stopping) return sendJson(res, 503, { error: 'UAS is stopping. Try again.' });
@@ -1004,8 +1048,9 @@ export class UasApiServer {
       return sendJson(res, 404, { error: `Not found: ${method} ${path}` });
     }
 
-    const principal = this.principalFor(req);
+    const principal = phone ? this.phoneOwner(req) : this.principalFor(req);
     if (principal === undefined) return sendJson(res, 401, { error: 'Unauthorized' });
+    if (phone && !phoneMay(method, path)) return sendJson(res, 403, { error: 'Do this on the computer.' });
     // SG-018: every route needs a permission the caller's role grants.
     const needed = requiredPermission(method, path);
     if (!can(principal.user.role, needed)) {
@@ -1164,7 +1209,9 @@ export class UasApiServer {
           };
         })
       );
-      return sendJson(res, 200, { providers, remote, details });
+      // An Ollama on this computer can offer models that run in its cloud. All providers are local here: the list is quick.
+      const cloud = remote.length > 0 ? [] : (await this.runtime.listModels()).filter((m) => m.remote);
+      return sendJson(res, 200, { providers, remote: cloud.length > 0 ? ['ollama'] : remote, details });
     }
     if (path === '/api/v1/providers/test' && method === 'POST') {
       const parsed = ProviderTestInputSchema.safeParse(await readJsonBody(req));
@@ -1283,6 +1330,13 @@ export class UasApiServer {
       // The reasons can name folders of this computer: only the owner reads them.
       const problems = principal.via === 'bootstrap' ? this.runtime.listProblems() : {};
       return sendJson(res, 200, { models, prices: this.runtime.config.prices, problems });
+    }
+
+    if (path === '/api/v1/models/chat' && method === 'POST') {
+      if (principal.via !== 'bootstrap') return sendJson(res, 403, { error: 'Only the owner can lend a model.' });
+      const asked = LendSchema.safeParse(await readJsonBody(req, MAX_LEND_BYTES));
+      if (!asked.success) return sendJson(res, 400, { error: zodMessage(asked.error) });
+      return lend(res, this.runtime.engine, asked.data);
     }
 
     if (path === '/api/v1/models/hub') {
@@ -1662,7 +1716,20 @@ export class UasApiServer {
         autoUse: this.runtime.config.chat.autoUse,
         autoOn: this.runtime.config.chat.autoOn,
         checks: this.runtime.config.chat.checks,
+        compare: this.runtime.config.chat.compare,
         escalateModel: this.runtime.config.chat.escalateModel ?? null,
+        // The links let a phone in: only this computer shows them.
+        ...(this.phone !== undefined && !phone && principal.via === 'bootstrap'
+          ? {
+              phone: {
+                on: process.env[PHONE_PASS] !== undefined,
+                // The way through the site: works with nothing but the browser.
+                relay: this.relay?.link ?? null,
+                // The way over Tailscale: there only when Tailscale is.
+                link: this.phone.link ?? null,
+              },
+            }
+          : {}),
         pictures: {
           on: this.runtime.config.pictures.on,
           folder: this.runtime.config.pictures.folder ?? findComfy() ?? null,
@@ -1710,7 +1777,7 @@ export class UasApiServer {
         patch['fox'] = body['fox'];
       }
       const chat: Record<string, unknown> = { ...this.runtime.config.chat };
-      for (const key of ['absolute', 'checks', 'autoAdd', 'autoUse', 'autoOn'] as const) {
+      for (const key of ['absolute', 'checks', 'compare', 'autoAdd', 'autoUse', 'autoOn'] as const) {
         if (!(key in body)) continue;
         if (typeof body[key] !== 'boolean') return sendJson(res, 400, { error: `\`${key}\` must be true or false` });
         chat[key] = body[key];
@@ -1723,7 +1790,7 @@ export class UasApiServer {
         if (value === null) delete chat['escalateModel'];
         else chat['escalateModel'] = value.trim();
       }
-      if (['absolute', 'checks', 'autoAdd', 'autoUse', 'autoOn', 'escalateModel'].some((key) => key in body))
+      if (['absolute', 'checks', 'compare', 'autoAdd', 'autoUse', 'autoOn', 'escalateModel'].some((key) => key in body))
         patch['chat'] = chat;
       if ('pictures' in body) {
         // UAS starts the program in this folder.
@@ -1753,10 +1820,27 @@ export class UasApiServer {
           writeEnvValue(envPath, SHARE_PASS, share ? newPass() : undefined);
         await this.share?.check();
       }
+      if ('phone' in body) {
+        const on = body['phone'];
+        if (typeof on !== 'boolean') return sendJson(res, 400, { error: '`phone` must be true or false' });
+        if (phone || this.phone === undefined || principal.via !== 'bootstrap')
+          return sendJson(res, 403, { error: 'Do this on the computer.' });
+        // Off forgets the pass, and on makes a new one: an old link does not work any more.
+        if (on !== (process.env[PHONE_PASS] !== undefined)) {
+          const envPath = join(this.configDir, '.env');
+          writeEnvValue(envPath, PHONE_PASS, on ? newPass() : undefined);
+          // The site door dies with the Tailscale door: a new code and key for every turn on.
+          writeEnvValue(envPath, PHONE_RELAY_CODE, on ? newRelayCode() : undefined);
+          writeEnvValue(envPath, PHONE_RELAY_KEY, on ? newRelayKey() : undefined);
+          this.phone.shut();
+        }
+        this.phone.check();
+        if (Object.keys(patch).length === 0) return sendJson(res, 200, { ok: true });
+      }
       if (Object.keys(patch).length === 0)
         return sendJson(res, 400, {
           error:
-            'Send `defaultModel`, `defaultMode`, `notch`, `fox`, `pictures`, `spendingLimit`, `absolute`, `checks`, `autoAdd`, `autoUse`, `autoOn` and/or `escalateModel`',
+            'Send `defaultModel`, `defaultMode`, `notch`, `fox`, `phone`, `pictures`, `spendingLimit`, `absolute`, `checks`, `compare`, `autoAdd`, `autoUse`, `autoOn` and/or `escalateModel`',
         });
       updateGlobalConfig(this.configDir, patch);
       this.reloadSettings();

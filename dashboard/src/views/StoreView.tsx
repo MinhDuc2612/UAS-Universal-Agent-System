@@ -240,6 +240,10 @@ export function StoreView({ connection, input: asked = '' }: { connection: Conne
     if (asked !== '' && connection === 'connected') void check(asked);
   }, [asked, connection]);
 
+  const loading =
+    connection === 'connected' &&
+    problem === undefined &&
+    ((tab === 'discover' && catalog === undefined) || (tab === 'installed' && items === undefined));
   const have = new Set(items?.map((i) => i.id));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (catalog?.entries ?? [])
@@ -321,7 +325,7 @@ export function StoreView({ connection, input: asked = '' }: { connection: Conne
         </div>
       )}
       <p className="lead" role="status">
-        {busy ? t('store.reading') : notice}
+        {busy ? t('store.reading') : notice || (loading && t('marketplaceView.loading'))}
       </p>
     </>
   );

@@ -1,6 +1,6 @@
 [package]
 name = "uas-desktop"
-version = "0.5.3"
+version = "0.5.5"
 description = "UAS desktop app: a window around the UAS dashboard (CC-003)"
 edition = "2021"
 publish = false
@@ -11,6 +11,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
+
+# A Mac does this by itself.
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-single-instance = "2"
 
 # Reads the camera area of a Mac screen, for the notch.
 [target.'cfg(target_os = "macos")'.dependencies]

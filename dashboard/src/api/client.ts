@@ -58,6 +58,7 @@ import type {
   TraceEvent,
   UasId,
   WorkItem,
+  ChatWorkflow,
   Workflow,
   WorkflowSpec,
 } from './types';
@@ -83,15 +84,25 @@ export interface PictureRequest {
   sound?: Sound | undefined;
 }
 
-const BASE: string = (import.meta.env.VITE_UAS_API_BASE as string | undefined) ?? '';
+const BASE: string =
+  (globalThis as { __UAS_API_BASE__?: string }).__UAS_API_BASE__ ??
+  (import.meta.env.VITE_UAS_API_BASE as string | undefined) ??
+  '';
 
 /**
  * An SSO callback can include `#token=<key>`. Keep the key for this tab
  * (sessionStorage), take it out of the address bar, and send it as a Bearer
  * header on every call.
+ *
+ * The phone opens `#phone=<pass>`. That stays in the address: "Add to Home Screen" saves the address, and the
+ * new icon has a memory of its own.
  */
+const inLink = new URLSearchParams(window.location.hash.slice(1));
+/** This page is on the phone of the owner. */
+export const onPhone = inLink.has('phone');
 function readApiKey(): string | null {
-  const fromLink = new URLSearchParams(window.location.hash.slice(1)).get('token');
+  if (onPhone) return inLink.get('phone');
+  const fromLink = inLink.get('token');
   if (fromLink !== null && fromLink !== '') {
     sessionStorage.setItem('uas.apiKey', fromLink);
     history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -102,7 +113,8 @@ const API_KEY = readApiKey();
 // A new `uas serve` link pasted into an open tab changes only the `#`, so the
 // browser does not load the page again: load it, so the new key is read.
 window.addEventListener('hashchange', () => {
-  if (new URLSearchParams(window.location.hash.slice(1)).has('token')) window.location.reload();
+  const now = new URLSearchParams(window.location.hash.slice(1));
+  if (now.has('token') || now.has('phone')) window.location.reload();
 });
 
 /** Sent on `window` when the server does not accept the key (or there is none). */
@@ -319,6 +331,10 @@ export const api = {
   chatUndo: (id: string, turnId: string, confirm = false) =>
     post<{ files: readonly string[] }>(`/api/v1/chats/${enc(id)}/undo`, { turnId, confirm }),
   chatCommands: (cwd: string) => get<{ commands: readonly SlashCommand[] }>(`/api/v1/chats/commands?cwd=${enc(cwd)}`),
+  chatWorkflows: () => get<{ workflows: readonly ChatWorkflow[] }>('/api/v1/chats/workflows'),
+  chatWorkflowAdd: (spec: Pick<WorkflowSpec, 'name' | 'stages' | 'agent'>) =>
+    post<{ workflow: ChatWorkflow }>('/api/v1/chats/workflows', spec),
+  chatWorkflowRemove: (command: string) => send<{ removed: true }>('DELETE', `/api/v1/chats/workflows/${enc(command)}`),
   chatFiles: (cwd: string, q: string) =>
     get<{ files: readonly string[] }>(`/api/v1/chats/files?cwd=${enc(cwd)}&q=${enc(q)}`),
   chat: (id: string) => get<{ chat: ChatView }>(`/api/v1/chats/${enc(id)}`),
@@ -389,9 +405,11 @@ export const api = {
     autoUse?: boolean;
     autoOn?: boolean;
     checks?: boolean;
+    compare?: boolean;
     escalateModel?: string | null;
     fox?: boolean;
     pictures?: PicturesChange;
+    phone?: boolean;
   }): Promise<{ ok: boolean }> {
     return post('/api/v1/settings', body);
   },

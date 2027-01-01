@@ -229,7 +229,9 @@ function Question({ card, max }: { card: ApprovalCard; max: number }) {
         ? message('chat.askCommand')
         : card.kind === 'network'
           ? say('chat.askNetwork', { target })
-          : say('chat.askOther', { target });
+          : card.action === 'gate'
+            ? say('chat.askGate', { target })
+            : say('chat.askOther', { target });
   const risk = card.risk === 'high' ? 'err' : card.risk === 'medium' ? 'warn' : 'ok';
   return (
     <Box flexDirection="column" flexShrink={0} {...surface.raised}>
@@ -254,7 +256,7 @@ function Question({ card, max }: { card: ApprovalCard; max: number }) {
             <Chip fill="err">n</Chip>
             <Text>{message('chat.deny')}</Text>
           </Box>
-          {card.risk !== 'high' && (
+          {card.risk !== 'high' && card.action !== 'gate' && (
             <Box columnGap={1}>
               <Chip fill="accent">a</Chip>
               <Text>{message('chat.always')}</Text>
@@ -750,9 +752,9 @@ export function App({ api, chat: first, cwd, branch, version, onCommand, onExit 
       return;
     }
     if (card !== undefined) {
-      const answer = ({ y: 'approve', n: 'deny', ...(card.risk !== 'high' ? { a: 'always' } : {}) } as const)[
-        input.toLowerCase() as 'y'
-      ];
+      const answer = (
+        { y: 'approve', n: 'deny', ...(card.risk !== 'high' && card.action !== 'gate' ? { a: 'always' } : {}) } as const
+      )[input.toLowerCase() as 'y'];
       if (key.escape) return act(() => api.stop(id));
       // The question came while you typed a message: its letters are no answer.
       if (!key.ctrl && !key.meta && input !== '' && performance.now() - typedAt.current < TYPING_MS) {

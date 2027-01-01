@@ -152,11 +152,11 @@ describe('CC-020 v3 shell', () => {
     expect(screen.getByRole('combobox', { name: 'Language' })).toBeInTheDocument();
   });
 
-  it('names the remote providers in hybrid mode, by their own names', async () => {
-    server({ remote: ['anthropic', 'nim'] });
+  it('names the remote providers in hybrid mode, with what the installers bring as one UAS', async () => {
+    server({ remote: ['anthropic', 'nim', 'uas'] });
     render(<App />);
     await settle();
-    expect(screen.getByText(/Goes online · anthropic, nim$/)).toBeInTheDocument();
+    expect(screen.getByText(/Goes online · anthropic, UAS$/)).toBeInTheDocument();
   });
 
   it('disconnected: the stale banner offers Reconnect, the mode says disconnected', async () => {

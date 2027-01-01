@@ -62,6 +62,7 @@ export function requiredPermission(method: string, path: string): Permission {
   ) {
     return 'admin';
   }
+  if (path === '/api/v1/models/chat') return 'admin';
   if (path === '/api/v1/models/ollama/pull' && method !== 'GET') return 'admin';
   if (path.startsWith('/api/v1/store/') && method !== 'GET') return 'admin';
   // Imported capabilities are used by everyone on this server; approve is a trust decision.

@@ -6,7 +6,7 @@ UAS is in early development. Only the latest version gets security fixes.
 
 | Version | Supported |
 | --- | --- |
-| The latest release and `main` | Yes |
+| The latest version (0.5.x) and `main` | Yes |
 | Older versions and forks | No |
 
 ## Report a vulnerability

@@ -8,7 +8,7 @@ One agent system for every model. Chat, write code and run agents with a cloud m
 
 UAS runs on your computer and is free. It comes with **no model and no key**: you choose the model, and you pay only its provider.
 
-**Status:** version 0.5, in daily use, not finished. You will find rough edges: please [tell us](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues).
+**Status:** version 0.5.6, in daily use, not finished. You will find rough edges: please [tell us](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/issues).
 
 ## What it does
 
@@ -41,7 +41,7 @@ To use the app in your browser, type `uas serve --background` and open the link.
 
 ### With an installer
 
-Installers for Mac and Windows are on the [releases page](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases) when a version is published. They need no Node.js and no terminal. You can also [build one yourself](desktop/README.md#the-installers).
+Installers for Mac (`arm64` for Apple chips, `x64` for Intel) and Windows are on the [releases page](https://github.com/MinhDuc2612/UAS-Universal-Agent-System/releases). They need no Node.js and no terminal. You can also [build one yourself](desktop/README.md#the-installers).
 
 The app has no paid signature yet, so your computer warns you the first time:
 
@@ -75,9 +75,19 @@ Something is wrong? Type `uas doctor`. It finds problems and offers to fix them.
 - **First steps:** [Start here](docs/guides/start-here.md) · [Chat](docs/guides/chat.md) · [When UAS asks](docs/guides/approval-modes.md) · [Fix problems](docs/guides/fix-problems.md)
 - **Models:** [Providers and sign-in](docs/guides/provider-sign-in.md)
 - **Add things:** [Skills](docs/guides/add-a-skill.md) · [MCP servers](docs/guides/add-an-mcp-server.md) · [The Store in detail](docs/guides/add-things.md) · [Make and sign your own](docs/guides/capabilities.md)
-- **More:** [Several agents and set times](docs/guides/agents.md) · [The notch](docs/guides/notch.md) · [Use UAS from your coding tool](docs/guides/coding-tools.md) · [A server for a team](docs/guides/self-hosted-server.md) · [Debugging](docs/guides/debugging.md)
+- **More:** [Several agents and set times](docs/guides/agents.md) · [The notch](docs/guides/notch.md) · [On your phone](docs/guides/phone.md) · [Use UAS from your coding tool](docs/guides/coding-tools.md) · [A server for a team](docs/guides/self-hosted-server.md) · [Debugging](docs/guides/debugging.md)
 
 ## Work on UAS
+
+```bash
+npm run build          # type check
+npm test               # all tests
+npm run test:offline   # tests with the network cut (macOS; Linux needs sudo)
+npm run dashboard:dev  # the app, with live reload
+npm run dashboard:e2e  # app tests in a real browser
+npm run lint           # code rules
+npm run format:check   # layout of the code
+```
 
 Help is welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to start and which checks to run. The tests use fake models: no network, no cost.
 
@@ -87,7 +97,7 @@ Help is welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to start and which 
 | `dashboard/` | The app (React)                                                  |
 | `desktop/`   | The desktop window, the notch and the installers (Tauri)         |
 | `catalog/`   | The list of the Store                                            |
-| `docs/`      | Guides, [design rules](docs/design.md), the threat model         |
+| `docs/`      | Guides, [design rules](docs/design.md), the threat model       |
 | `evals/`     | Example tasks to test a model with `uas eval`                    |
 | `scripts/`   | The offline test and the Terminal-Bench run                      |
 | `sdk/`       | Types and helpers for plugins                                    |

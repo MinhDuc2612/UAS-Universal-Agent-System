@@ -15,7 +15,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { ToolParameterSchema } from '../../intelligence/providers/interface.js';
 import type { FetchFn } from '../../intelligence/providers/http.js';
 import type { Tool } from '../../runtime/tool-executor.js';
-import { program } from '../../security/programs.js';
+import { endTreeOnWindows, heard, program, workFolder } from '../../security/programs.js';
 import { createMcpClient, type McpClient } from './client.js';
 import { createStdioTransport, type JsonRpcMessage, type McpTool, type McpTransport } from './protocol.js';
 
@@ -72,7 +72,7 @@ export function mcpTool(server: string, tool: McpTool, client: McpClient): Tool 
     description: `[MCP ${server}] ${tool.description ?? ''}`.trim(), // optional in MCP
     parameters: { ...tool.inputSchema, type: 'object' } as ToolParameterSchema,
     operation: () => ({ kind: 'tool', target: name, action: 'execute' }),
-    execute: (input) => client.callTool(tool.name, input),
+    execute: (input, ctx) => client.callTool(tool.name, input, ctx?.signal),
   };
 }
 
@@ -106,7 +106,7 @@ export async function connectMcp(
   let child: ChildProcessByStdio<Writable, Readable, null>;
   try {
     child = spawn(...program(server.command, server.args), {
-      cwd,
+      cwd: workFolder(cwd),
       env,
       stdio: ['pipe', 'pipe', 'ignore'],
       shell: false,
@@ -116,11 +116,13 @@ export async function connectMcp(
     return undefined;
   }
   child.on('error', () => {}); // spawn failures (ENOENT) surface below as an early exit
-  child.stdin.on('error', () => {}); // EPIPE after the server dies
+  heard(child); // EPIPE after the server dies
   const client = createMcpClient(createStdioTransport(child.stdout, child.stdin), { name: 'uas' });
   const close = (): void => {
     client.close();
-    child.kill();
+    // `npx` starts the server through `cmd`: ending only the first program leaves the server.
+    if (process.platform === 'win32' && child.pid !== undefined && child.exitCode === null) endTreeOnWindows(child.pid);
+    else child.kill();
   };
   try {
     const tools = await withTimeout(client.listTools(), timeoutMs, (reject) => {
@@ -196,7 +198,10 @@ export function createHttpTransport(
         }
         return;
       }
-      for (const m of responseMessages(res.headers.get('content-type') ?? '', body)) handler?.(m);
+      const messages = responseMessages(res.headers.get('content-type') ?? '', body);
+      for (const m of messages) handler?.(m);
+      if (id !== undefined && 'method' in message && !messages.some((m) => 'id' in m && m.id === id))
+        throw new Error('the server sent no answer');
     },
     onMessage(h) {
       handler = h;

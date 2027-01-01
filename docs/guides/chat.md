@@ -10,7 +10,7 @@ uas -c         # go on with the last chat here
 uas -r         # pick an earlier chat
 ```
 
-The chat opens at once. The first time, pick or add a model with `/model`. Then type what you want.
+The chat opens at once. No model yet? Pick or add one with `/model`. Then type what you want.
 
 The chat lives in the UAS service, not in the window. If you close the terminal while UAS works, it goes on. `uas -c` shows the result.
 
@@ -24,7 +24,7 @@ The chat lives in the UAS service, not in the window. If you close the terminal 
 - **Branch from here** starts a new chat from any message.
 - Cmd+K (Ctrl+K) finds every page, chat and action. `?` shows the keys.
 
-The first time, open the model menu under the text box and add a model.
+The app from the installer has models ready. With UAS from the source, open the model menu under the text box and add one.
 
 After each answer you see how fast the model wrote it, for example `42 tok/s` (tokens for each second; a token is a piece of a word). No number means that the provider does not count them.
 
@@ -116,7 +116,11 @@ tailscale funnel --bg 8791
 
 The code in Settings now starts with `https://`. It works from everywhere on the internet, so give it only to a person you trust: who has the code can make pictures, voices and songs on your computer. To end this, type `tailscale funnel reset`; it ends every Funnel of that computer.
 
-The strong computer must be on, with UAS running. It gets the words, and the photo when one is changed. It gives no chats, no files and no commands, and UAS listens on its Tailscale address only (port 8791), not on the Wi-Fi. Only Funnel opens it to the internet. To end it, turn the switch off: the old code never works again. Tailscale itself can reach other programs of a shared computer that are open to the network; its access rules can limit that.
+**So that the other person does nothing:** the installer can bring the code. Save the code as the GitHub secret `UAS_SHARED_CODE` before you make the installers. UAS there then uses it at the first start. When you turn the switch off and on, the code changes, and you need new installers.
+
+The other person then gets new versions of UAS from your computer too. For each release, type this once on the strong computer: `sh scripts/share-update.sh v0.5.5`. It puts the installers in `~/.uas/installers`.
+
+The strong computer must be on, with UAS running. It gets the words, and the photo when one is changed. It gives no chats, no files of yours and no commands, only UAS installers, and UAS listens on its Tailscale address only (port 8791), not on the Wi-Fi. Only Funnel opens it to the internet. To end it, turn the switch off: the old code never works again. Tailscale itself can reach other programs of a shared computer that are open to the network; its access rules can limit that.
 
 UAS starts ComfyUI for the first picture and closes it after 10 quiet minutes. If your chat model runs on the same computer, UAS closes ComfyUI after each picture. UAS unloads an Ollama chat model first; it does not stop other programs. If too little memory is free, it says so and asks.
 

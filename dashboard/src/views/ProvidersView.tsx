@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import type { OllamaPullStatus, ProviderRow, SettingsInfo, SubscriptionStatus } from '../api/types';
 import { ProviderLogo } from '../components/ProviderLogo';
 import { errText, usePoll } from '../hooks/usePoll';
+import { copyText } from '../copy';
 import { useT } from '../i18n';
 
 function credential(row: ProviderRow, t: ReturnType<typeof useT>): string {
@@ -104,7 +105,7 @@ function CloudForm({ row, refresh, disabled }: { row: ProviderRow; refresh: () =
           disabled={busy}
           onClick={() =>
             void act(async () => {
-              await navigator.clipboard.writeText(command);
+              await copyText(command);
               return t('providersView.copied');
             })
           }

@@ -22,11 +22,12 @@
  * `SandboxBackend.run` so the policy (scoping, escape detection, default-deny)
  * is fully testable without a Docker daemon or a macOS host.
  */
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { endOnWindows, posixShell } from './programs.js';
+import { endOnWindows, heard, posixShell, nativePath, workFolder } from './programs.js';
 
 /**
  * Build a minimal, secret-free environment for sandboxed commands. The full
@@ -197,9 +198,6 @@ export class DockerSandbox implements SandboxBackend {
   }
 
   async run(command: string, options: RunOptions & { root: string }): Promise<SandboxResult> {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const execFileAsync = promisify(execFile);
     // A known name, so a timed-out or aborted run can remove its container:
     // killing the docker CLI alone leaves the container running.
     const name = `uas-sandbox-${randomUUID()}`;
@@ -209,25 +207,16 @@ export class DockerSandbox implements SandboxBackend {
     const env = minimalEnv(
       Object.fromEntries(DOCKER_CLI_ENV.flatMap((k) => (process.env[k] !== undefined ? [[k, process.env[k]!]] : [])))
     );
-    try {
-      const { stdout, stderr } = await execFileAsync('docker', argv, {
-        env,
-        timeout: options.timeoutMs,
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        maxBuffer: 10 * 1024 * 1024,
-      });
-      return { stdout, stderr, exitCode: 0 };
-    } catch (error) {
-      const err = error as { stdout?: string; stderr?: string; code?: number | string; killed?: boolean };
-      if (err.killed === true || err.code === 'ABORT_ERR') {
-        await execFileAsync('docker', ['rm', '-f', name], { env, timeout: 30_000 }).catch(() => undefined);
-      }
-      return {
-        stdout: err.stdout ?? '',
-        stderr: err.stderr ?? String(error),
-        exitCode: typeof err.code === 'number' ? err.code : 1,
-      };
-    }
+    const result = await runShell(['docker', ...argv], {
+      env,
+      timeoutMs: options.timeoutMs ?? SANDBOX_TIMEOUT_MS,
+      signal: options.signal,
+    }).catch((err: unknown) => ({ stdout: '', stderr: String(err), exitCode: 1 }));
+    if (result.exitCode === 124 || options.signal?.aborted === true)
+      await new Promise((done) =>
+        execFile('docker', ['rm', '-f', name], { env, timeout: 30_000, windowsHide: true }, done)
+      );
+    return result;
   }
 }
 
@@ -385,15 +374,12 @@ export class SeatbeltSandbox implements SandboxBackend {
   }
 
   async run(command: string, options: RunOptions & { root: string }): Promise<SandboxResult> {
-    const { execFile } = await import('node:child_process');
-    const { promisify } = await import('node:util');
-    const execFileAsync = promisify(execFile);
     // A temp folder of its own: the shared one holds the files of every app.
     const temp = realpathSync(mkdtempSync(join(tmpdir(), 'uas-sandbox-')));
     const profile = this.buildProfile(resolve(options.root), options.hideSecrets, temp);
     const cwd = options.cwd ? resolve(options.root, options.cwd) : resolve(options.root);
     try {
-      const { stdout, stderr } = await execFileAsync('sandbox-exec', ['-p', profile, 'sh', '-c', command], {
+      return await runShell(['sandbox-exec', '-p', profile, 'sh', '-c', command], {
         cwd,
         // Minimal, secret-free environment (bug 9): the full host env — which
         // may contain API keys — is never passed to the sandboxed command.
@@ -403,18 +389,9 @@ export class SeatbeltSandbox implements SandboxBackend {
           ...(this.editable.length > 0 ? { HOME: homedir() } : {}),
           ...options.env,
         }),
-        timeout: options.timeoutMs,
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
-        maxBuffer: 10 * 1024 * 1024,
+        timeoutMs: options.timeoutMs ?? SANDBOX_TIMEOUT_MS,
+        signal: options.signal,
       });
-      return { stdout, stderr, exitCode: 0 };
-    } catch (error) {
-      const err = error as { stdout?: string; stderr?: string; code?: number };
-      return {
-        stdout: err.stdout ?? '',
-        stderr: err.stderr ?? String(error),
-        exitCode: typeof err.code === 'number' ? err.code : 1,
-      };
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -422,7 +399,7 @@ export class SeatbeltSandbox implements SandboxBackend {
 }
 
 /** Names of environment variables that can hold a key. They never reach a command. (`SSH_AUTH_SOCK` is only a path.) */
-const SECRET_NAME = /key|token|secret|password|passwd|credential|auth|cookie|session/i;
+const SECRET_NAME = /key|token|secret|password|passwd|credential|auth|cookie|session|^UAS_SHARE_/i;
 
 /**
  * A chat's own shell: the command runs as the user, on this computer, because
@@ -443,56 +420,100 @@ export class HostShell implements SandboxBackend {
   }
 
   async run(command: string, options: RunOptions & { root: string }): Promise<SandboxResult> {
-    const { spawn } = await import('node:child_process');
     const windows = process.platform === 'win32';
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([name]) => name === 'SSH_AUTH_SOCK' || !SECRET_NAME.test(name))
     );
     const mark = randomUUID();
-    const shell = [posixShell(), '-c', command];
+    // Windows programs write in an old code page, without most Vietnamese letters. 65001 is UTF-8. The window of
+    // this command is its own and hidden, so nothing else changes.
+    const shell = [posixShell(), '-c', windows ? `chcp.com 65001 >/dev/null 2>&1\n${command}` : command];
     if (options.hideSecrets === true && this.hidesSecrets(command))
       shell.unshift('sandbox-exec', '-p', `(version 1)(allow default)${hideRule(realpathSync(options.root))}`);
-    const child = spawn(shell[0]!, shell.slice(1), {
-      cwd: options.cwd ? resolve(options.root, options.cwd) : resolve(options.root),
-      env: { ...env, ...options.env, ...(windows ? { UAS_RUN: mark } : {}) },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // Its own group, so a stop also ends what the command started.
-      detached: !windows,
-      windowsHide: true,
-    });
-    const kill = (): void => {
-      try {
-        if (child.pid !== undefined && !windows) process.kill(-child.pid, 'SIGKILL');
-        else if (child.pid !== undefined) endOnWindows(child.pid, mark);
-      } catch {
-        // It is gone already.
-      }
-    };
-    const out = { stdout: '', stderr: '' };
-    for (const name of ['stdout', 'stderr'] as const)
-      child[name].setEncoding('utf8').on('data', (text: string) => {
-        // The newest output says most: keep the end when there is too much.
-        out[name] = (out[name] + text).slice(-MAX_OUTPUT);
-      });
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      kill();
-    }, options.timeoutMs ?? HOST_TIMEOUT_MS);
-    options.signal?.addEventListener('abort', kill, { once: true });
-    if (options.signal?.aborted === true) kill();
-    return new Promise((done, fail) => {
-      child.once('error', fail);
-      child.once('close', (code) => {
-        clearTimeout(timer);
-        options.signal?.removeEventListener('abort', kill);
-        const note = timedOut ? '\nStopped: it took too long.' : '';
-        done({ stdout: out.stdout, stderr: out.stderr + note, exitCode: timedOut ? 124 : (code ?? 1) });
-      });
+    return runShell(shell, {
+      cwd: options.cwd ? resolve(options.root, nativePath(options.cwd)) : resolve(options.root),
+      env: { ...env, ...options.env, ...(windows ? { PYTHONUTF8: '1', UAS_RUN: mark } : {}) },
+      timeoutMs: options.timeoutMs ?? HOST_TIMEOUT_MS,
+      signal: options.signal,
+      ...(windows ? { stop: (pid: number) => endOnWindows(pid, mark) } : {}),
     });
   }
 }
+
+/**
+ * Run one command and give its output. It gets no keyboard input, the newest output is kept when there is
+ * too much, and the time limit is said in the result.
+ */
+function runShell(
+  argv: readonly string[],
+  options: {
+    cwd?: string;
+    env: NodeJS.ProcessEnv;
+    timeoutMs: number;
+    signal: AbortSignal | undefined;
+    stop?: (pid: number) => void;
+  }
+): Promise<SandboxResult> {
+  const child = spawn(argv[0]!, argv.slice(1), {
+    ...(options.cwd !== undefined ? { cwd: workFolder(options.cwd) } : {}),
+    env: options.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    // Its own group, so a stop also ends what the command started.
+    detached: process.platform !== 'win32',
+    windowsHide: true,
+  });
+  heard(child);
+  const kill = (): void => {
+    try {
+      if (child.pid === undefined) return;
+      if (options.stop !== undefined) options.stop(child.pid);
+      else process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      // It is gone already.
+    }
+  };
+  const out = { stdout: '', stderr: '' };
+  for (const name of ['stdout', 'stderr'] as const)
+    child[name].setEncoding('utf8').on('data', (text: string) => {
+      // The newest output says most: keep the end when there is too much.
+      out[name] = (out[name] + text).slice(-MAX_OUTPUT);
+    });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    kill();
+  }, options.timeoutMs);
+  options.signal?.addEventListener('abort', kill, { once: true });
+  if (options.signal?.aborted === true) kill();
+  return new Promise((done, fail) => {
+    const finish = (code: number | null): void => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', kill);
+      const note = timedOut
+        ? `\nStopped: it took longer than ${options.timeoutMs / 1000} seconds. Give a higher timeoutMs if it needs more.`
+        : '';
+      done({ stdout: out.stdout, stderr: out.stderr + note, exitCode: timedOut ? 124 : (code ?? 1) });
+    };
+    child.once('error', (err) => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', kill);
+      fail(err);
+    });
+    child.once('close', finish);
+    // `server &`: the shell is done, but the server holds the output open. Do not wait for it, and let it live.
+    child.once('exit', (code) =>
+      setTimeout(() => {
+        for (const name of ['stdout', 'stderr'] as const) (child[name] as unknown as { unref?(): void }).unref?.();
+        finish(code);
+      }, BACKGROUND_WAIT_MS).unref()
+    );
+  });
+}
 const HOST_TIMEOUT_MS = 120_000;
+/** In a sandbox nobody waits at the screen, and builds are slow. But no command may hang for ever. */
+const SANDBOX_TIMEOUT_MS = 10 * 60_000;
+/** How long the last output may take after the shell itself is done. */
+const BACKGROUND_WAIT_MS = 500;
 const MAX_OUTPUT = 1_000_000;
 
 const SECRET_ENTRY = new RegExp(`^${SECRET_NAMES}$`, 'i');
@@ -598,7 +619,8 @@ export class Sandbox {
    * that escape via `..` or that do not exist (for existing-target checks).
    * Returns the resolved absolute path.
    */
-  resolveWithinRoot(path: string): string {
+  resolveWithinRoot(written: string): string {
+    const path = nativePath(written);
     const candidate = isAbsolute(path) ? path : resolve(this.root, path);
     const resolved = resolve(candidate);
     // Authoritative check: follow symlinks up to the deepest existing ancestor
@@ -608,7 +630,7 @@ export class Sandbox {
     // (bug 1) — without the false rejections a pure textual prefix check would
     // cause for paths expressed through a symlink alias of the root.
     const realAncestor = this.realpathDeepestAncestor(resolved);
-    if (realAncestor !== this.root && !realAncestor.startsWith(this.root + sep)) {
+    if (realAncestor !== this.root && !realAncestor.startsWith(this.root.endsWith(sep) ? this.root : this.root + sep)) {
       throw new Error(`Path escapes sandbox root: ${path}`);
     }
     return resolved;

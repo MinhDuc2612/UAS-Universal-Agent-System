@@ -19,6 +19,20 @@ describe('api client key', () => {
     expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer abc123');
   });
 
+  it('keeps the pass of the phone in the address, for the icon on the home screen', async () => {
+    window.history.replaceState(null, '', '/#phone=secret');
+    const fetchMock = vi.fn(async () => new Response('{"providers":[],"remote":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.resetModules();
+    const { api, onPhone } = await import('./client');
+    await api.providers();
+    expect(onPhone).toBe(true);
+    expect(window.location.hash).toBe('#phone=secret');
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect((init.headers as Record<string, string>)['authorization']).toBe('Bearer secret');
+    window.history.replaceState(null, '', '/');
+  });
+
   it('ends an SSO login on the server and forgets it; an API key has no sign-out', async () => {
     window.history.replaceState(null, '', '/#token=uasl_l1_secret');
     const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));

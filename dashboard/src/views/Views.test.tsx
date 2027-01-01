@@ -152,7 +152,7 @@ describe('ModelsView', () => {
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ defaultModel: 'claude-sonnet-4-5' });
   });
 
-  it('shows a provider by its own name', async () => {
+  it('brands the NIM-backed provider as UAS', async () => {
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
       const body = url.includes('/api/v1/models')
@@ -178,8 +178,9 @@ describe('ModelsView', () => {
       return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     });
     render(<ModelsView connection="connected" onGo={() => {}} onDone={() => {}} />);
-    const nim = await screen.findByRole('region', { name: 'nim' });
-    expect(within(nim).getByText('deepseek-ai/deepseek-v3.2')).toBeInTheDocument();
+    const uas = await screen.findByRole('region', { name: 'UAS' });
+    expect(within(uas).getByText('deepseek-ai/deepseek-v3.2')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'nim' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+ Add model' }));
     expect(screen.getByRole('complementary', { name: 'Add model' })).toBeVisible();
   });

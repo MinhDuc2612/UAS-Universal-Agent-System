@@ -13,13 +13,15 @@
  *
  * Security: `redactConfig` masks sensitive values so config is safe to log.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { APPROVAL_MODES } from '../../security/approval-mode.js';
 import { DEFAULT_NOTIFY_EVENTS } from '../notifications/index.js';
+import { parseJson } from '../text-file.js';
 import { parseEnvFile, writeEnvValue as writeEnvValueAtPath } from './env-file.js';
+import { renameSync } from '../files.js';
 
 /** HTTPS, or HTTP only to this machine (tokens must not cross the network in clear text). */
 export const secureUrl = z
@@ -83,6 +85,7 @@ export const UasConfigSchema = z.object({
    * `compactAt`: how full the model's memory may get before UAS summarizes the older part of a chat.
    * `absolute`: every model answers bluntly, without flattery, and says "I don't know" instead of guessing.
    * `checks`: after a turn changes files, run the project's checks and send failures back to the model.
+   * `compare`: after a turn changes files, one more model call looks for parts of the request that are missing.
    * `escalateModel`: the model for a fix after the checks failed twice. Unset: the same model, with more effort.
    */
   chat: z
@@ -90,6 +93,7 @@ export const UasConfigSchema = z.object({
       compactAt: z.number().min(0.2).max(0.95).default(0.85),
       absolute: z.boolean().default(true),
       checks: z.boolean().default(true),
+      compare: z.boolean().default(true),
       escalateModel: z.string().min(1).optional(),
       /** The auto Store: once a week the user's model picks a Store item that would improve results. */
       autoAdd: z.boolean().default(true),
@@ -98,7 +102,15 @@ export const UasConfigSchema = z.object({
       /** UAS may turn on the hooks and MCP servers it adds. Off: they wait for the user. */
       autoOn: z.boolean().default(false),
     })
-    .default({ compactAt: 0.85, absolute: true, checks: true, autoAdd: true, autoUse: true, autoOn: false }),
+    .default({
+      compactAt: 0.85,
+      absolute: true,
+      checks: true,
+      compare: true,
+      autoAdd: true,
+      autoUse: true,
+      autoOn: false,
+    }),
   /** Pictures in the chat, made by the user's own ComfyUI. `folder`: where it is; unset: UAS looks for it. */
   pictures: z.object({ on: z.boolean().default(false), folder: z.string().min(1).optional() }).default({ on: false }),
   homeDir: z.string().default('~/.uas'),
@@ -135,7 +147,12 @@ export const UasConfigSchema = z.object({
   prices: z
     .record(
       z.string(),
-      z.object({ inputPerMTokens: z.number().nonnegative(), outputPerMTokens: z.number().nonnegative() })
+      z.object({
+        inputPerMTokens: z.number().nonnegative(),
+        outputPerMTokens: z.number().nonnegative(),
+        /** Input from the provider's prompt cache. Not set: the usual discount of the model. */
+        cachedInputPerMTokens: z.number().nonnegative().optional(),
+      })
     )
     .default({}),
   /**
@@ -209,6 +226,11 @@ export const UasConfigSchema = z.object({
     .default({ enabled: [], dirs: [] }),
   /** Low-end hardware mode (IN-019): detect it, force it on, or turn it off. */
   lowEnd: z.enum(['auto', 'on', 'off']).default('auto'),
+  /**
+   * Most tokens in one answer of a task run, thinking included. Not set: the provider decides. Set it for a
+   * model that can think past the 10-minute time limit; at the limit the model is told to think less.
+   */
+  maxAnswerTokens: z.number().int().positive().optional(),
   /**
    * IN-015: subscription plans signed in with OAuth (custom adapters). Built-in
    * plans (claude, chatgpt, gemini-plan, copilot) need no entry and stay
@@ -446,7 +468,7 @@ function readJsonFile(path: string): Record<string, unknown> | undefined {
     return undefined;
   }
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = parseJson(raw);
     return isPlainObject(parsed) ? parsed : {};
   } catch (err) {
     throw new ConfigError(`Invalid JSON in config file: ${path} (${String(err)})`);

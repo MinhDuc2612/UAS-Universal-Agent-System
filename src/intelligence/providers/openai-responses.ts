@@ -9,7 +9,10 @@
 import type { ProviderAuth } from './auth.js';
 import { detectProfile } from './capabilities.js';
 import {
-  callSignal,
+  streamSignal,
+  TurnMemory,
+  cacheUsage,
+  type CacheDetails,
   DEFAULT_TIMEOUT_MS,
   defaultFetch,
   readJson,
@@ -49,13 +52,22 @@ interface ResponsesEvent {
   arguments?: string;
   code?: string;
   message?: string;
-  item?: { type?: string; id?: string; call_id?: string; name?: string; arguments?: string };
+  item?: {
+    type?: string;
+    id?: string;
+    call_id?: string;
+    name?: string;
+    arguments?: string;
+    summary?: unknown;
+    encrypted_content?: unknown;
+  };
   response?: {
     id?: string;
     usage?: {
       input_tokens?: number;
       output_tokens?: number;
       output_tokens_details?: { reasoning_tokens?: number };
+      input_tokens_details?: CacheDetails | null;
     };
     incomplete_details?: { reason?: string };
     error?: { code?: string; message?: string };
@@ -103,11 +115,19 @@ function eventError(error: { code?: string; message?: string } | undefined): Pro
   const code = error?.code ?? '';
   const known = PLAN_ERRORS[code];
   if (known !== undefined) return { ...known, message: `${known.message}${details([code])}` };
-  return { code: 'server', retryable: false, message: `${error?.message ?? 'The response failed'}${details([code])}` };
+  const busy = /server_error|overloaded|slow_down|rate_limit/.test(code);
+  return {
+    code: code.startsWith('rate_limit') ? 'rateLimit' : 'server',
+    retryable: busy,
+    message: `${error?.message ?? 'The response failed'}${details([code])}`,
+  };
 }
 
 /** UAS messages → Responses `instructions` (system text) + `input` items. */
-export function toResponsesInput(messages: readonly ChatMessage[]): { instructions?: string; input: InputItem[] } {
+export function toResponsesInput(
+  messages: readonly ChatMessage[],
+  reasoningOf: (message: ChatMessage) => readonly InputItem[] = () => []
+): { instructions?: string; input: InputItem[] } {
   const system: string[] = [];
   const input: InputItem[] = [];
   for (const message of messages) {
@@ -119,6 +139,7 @@ export function toResponsesInput(messages: readonly ChatMessage[]): { instructio
           input.push({ type: 'function_call_output', call_id: b.toolCallId, output: b.content });
       }
     } else if (message.role === 'assistant') {
+      input.push(...reasoningOf(message));
       const text = message.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
       if (text !== '') input.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
       for (const b of message.content) {
@@ -149,6 +170,9 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
   private readonly fetch: FetchFn;
   private readonly timeoutMs: number;
   private models: readonly ModelInfo[] = [];
+  /** The model's hidden thinking, locked by OpenAI. Nothing is stored there, so it must go back each time. */
+  private readonly reasoning = new TurnMemory<InputItem[]>('openai-responses');
+  private askReasoning = true;
 
   constructor(options: OpenAIResponsesOptions) {
     this.auth = options.auth;
@@ -216,20 +240,29 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
   }
 
   async *chatStream(request: ChatRequest): AsyncGenerator<StreamEvent> {
+    const { signal, alive, end } = streamSignal(request.signal, this.timeoutMs);
     let res: Response;
     try {
       res = await this.fetch(`${this.baseUrl}/v1/responses`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'text/event-stream', ...this.auth.headers() },
         body: JSON.stringify(this.body(request)),
-        signal: callSignal(request.signal, this.timeoutMs),
+        signal,
       });
     } catch (err) {
       yield { type: 'error', error: toProviderErrorFromUnknown(err) };
       return;
     }
     if (!res.ok) {
-      yield { type: 'error', error: await httpError(res) };
+      const error = await httpError(res);
+      // A plan that does not take the field: work on without the old thinking.
+      if (this.askReasoning && res.status === 400 && /include|encrypted|reasoning/i.test(error.message)) {
+        this.askReasoning = false;
+        end();
+        yield* this.chatStream(request);
+        return;
+      }
+      yield { type: 'error', error };
       return;
     }
     if (res.body === null) {
@@ -238,9 +271,11 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
     }
 
     let text = '';
+    const thoughts: InputItem[] = [];
     const calls = new Map<string, { id: UasId; name: string; json: string }>(); // by output item id
     try {
       for await (const frame of sseFrames(res.body)) {
+        alive();
         let event: ResponsesEvent;
         try {
           event = JSON.parse(frame.data) as ResponsesEvent;
@@ -275,6 +310,10 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
             break;
           }
           case 'response.output_item.done': {
+            const { type, summary, encrypted_content } = event.item ?? {};
+            // Without its id: OpenAI looks an id up in its store, and nothing is stored.
+            if (type === 'reasoning' && typeof encrypted_content === 'string')
+              thoughts.push({ type, summary: summary ?? [], encrypted_content });
             const call = calls.get(event.item?.id ?? '');
             if (call !== undefined && typeof event.item?.arguments === 'string') call.json = event.item.arguments;
             break;
@@ -286,6 +325,7 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
             for (const call of calls.values()) {
               content.push({ type: 'toolCall', id: call.id, name: call.name, input: safeParse(call.json) });
             }
+            this.reasoning.keep(request.model, content, thoughts.length > 0 ? thoughts : undefined);
             const reason = event.response?.incomplete_details?.reason;
             const stopReason: ChatResponse['stopReason'] =
               event.type === 'response.incomplete'
@@ -299,6 +339,7 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
             const usage = {
               inputTokens: event.response?.usage?.input_tokens ?? 0,
               outputTokens: event.response?.usage?.output_tokens ?? 0,
+              ...cacheUsage(event.response?.usage?.input_tokens_details),
               ...(typeof thought === 'number' ? { reasoningTokens: thought } : {}),
             };
             yield {
@@ -330,6 +371,8 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
     } catch (err) {
       yield { type: 'error', error: toProviderErrorFromUnknown(err) };
       return;
+    } finally {
+      end();
     }
     yield {
       type: 'error',
@@ -338,7 +381,9 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
   }
 
   private body(request: ChatRequest): Record<string, unknown> {
-    const { instructions, input } = toResponsesInput(request.messages);
+    const { instructions, input } = toResponsesInput(request.messages, (m) =>
+      this.askReasoning ? (this.reasoning.of(request.model, m) ?? []) : []
+    );
     return {
       model: request.model,
       ...(instructions !== undefined ? { instructions } : {}),
@@ -355,6 +400,7 @@ export class OpenAIResponsesAdapter implements ProviderAdapter {
           }
         : {}),
       ...(request.effort !== undefined ? { reasoning: { effort: request.effort } } : {}),
+      ...(this.askReasoning ? { include: ['reasoning.encrypted_content'] } : {}),
       store: false,
       stream: true,
     };

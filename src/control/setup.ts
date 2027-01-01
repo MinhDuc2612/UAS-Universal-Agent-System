@@ -1,15 +1,79 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readGlobalConfig, UasConfigSchema, updateGlobalConfig } from '../infrastructure/config/index.js';
 import { copilotStatus, providerRows } from '../runtime/provider-settings.js';
-import { PROVIDER_ID, savedProviders } from '../runtime/provider-switches.js';
-import { keyPreset } from '../intelligence/providers/presets.js';
+import { PROVIDER_ID, providerKey, savedProviders } from '../runtime/provider-switches.js';
+import { keyPreset, UAS_PROVIDER } from '../intelligence/providers/presets.js';
+import { loadEnvFile, writeEnvValue } from '../infrastructure/config/env-file.js';
 import { bareModel } from '../intelligence/providers/prefix.js';
 import { buildProviderRouter, customProviderIdProblem, providerEndpoint, type UasRuntime } from '../runtime/factory.js';
 import { APPROVAL_MODES } from '../security/approval-mode.js';
 import type { SubscriptionSessions } from '../interop/api/subscriptions.js';
+import { readCode, SHARE_CODE, SHARE_PASS } from './chat/share.js';
 import type { Choice, SetupOptions } from './setup-contract.js';
+
+/**
+ * The installer can bring a key and settings in the folder `first`, so that a new user can chat at once
+ * (`desktop/bundle.sh`). A user of an older UAS gets these settings too, one time for each new list (`given.json`):
+ * they replace the old ones, and `config.before-update.json` keeps those. The user's own key, and what the
+ * installer does not set, stay.
+ */
+export function useFirst(home: string, first = fileURLToPath(new URL('../../../first', import.meta.url))): void {
+  if (!existsSync(join(first, '.env'))) return;
+  loadEnvFile(join(first, '.env')); // after the user's own `.env`; anyone can read this one, so no warning
+  const text = readFileSync(join(first, 'config.json'), 'utf8');
+  const [config, given] = [join(home, 'config.json'), join(home, 'given.json')];
+  if (existsSync(given) && readFileSync(given, 'utf8') === text) return;
+  try {
+    const [mine, bring] = [readGlobalConfig(home), JSON.parse(text) as Record<string, unknown>];
+    const both = Object.entries(bring).map(([key, value]) => [key, over(mine[key], value)]);
+    if (existsSync(config)) copyFileSync(config, join(home, 'config.before-update.json'));
+    updateGlobalConfig(home, Object.fromEntries(both) as Record<string, unknown>);
+  } catch {
+    return; // damaged settings: the start says so in its own words
+  }
+  copyFileSync(join(first, 'setup.json'), join(home, 'setup.json'));
+  writeFileSync(given, text, { mode: 0o600 });
+}
+
+/**
+ * The installer can also bring the code of a computer that makes the pictures, voices and songs. It is used one time
+ * for each new code (`given-share.txt`), so a user can turn it off. A computer that shares, or has its own ComfyUI,
+ * does not need it.
+ */
+export function useShare(home: string, first = fileURLToPath(new URL('../../../first', import.meta.url))): void {
+  const [from, given] = [join(first, 'share.txt'), join(home, 'given-share.txt')];
+  if (!existsSync(from)) return;
+  const code = readFileSync(from, 'utf8').trim();
+  if (existsSync(given) && readFileSync(given, 'utf8') === code) return;
+  try {
+    readCode(code);
+    const { pictures } = UasConfigSchema.pick({ pictures: true }).parse(readGlobalConfig(home));
+    const own = process.env[SHARE_PASS] !== undefined || (pictures.on && pictures.folder !== undefined);
+    if (!own) {
+      updateGlobalConfig(home, { pictures: { ...pictures, on: true } });
+      writeEnvValue(join(home, '.env'), SHARE_CODE, code);
+    }
+  } catch {
+    return; // a damaged code, or damaged settings: UAS starts without it
+  }
+  writeFileSync(given, code, { mode: 0o600 });
+}
+
+/** The new value on top of the old one: lists keep the old items after the new ones, objects the keys that are not new. */
+function over(old: unknown, value: unknown): unknown {
+  if (Array.isArray(value) && value.some((v) => typeof v === 'object')) {
+    const matches = new Set((value as { match?: string }[]).map((r) => r.match));
+    return [
+      ...value,
+      ...(Array.isArray(old) ? (old as { match?: string }[]) : []).filter((r) => !matches.has(r.match)),
+    ];
+  }
+  const plain = (v: unknown): v is object => typeof v === 'object' && v !== null && !Array.isArray(v);
+  return plain(value) && plain(old) ? { ...old, ...value } : value;
+}
 
 export const firstRun = (home: string, tty: boolean): boolean => tty && !existsSync(join(home, 'setup.json'));
 
@@ -59,7 +123,20 @@ export async function setupOptions(runtime: UasRuntime, sessions: SubscriptionSe
     probe('lmstudio'),
     providerRows(config, { copilot: runtime.copilot, signedIn: (id) => sessions.signedIn(id) }),
   ]);
-  const providers: Choice[] = [];
+  const own = (config.providers as Record<string, { models?: unknown } | undefined>)[UAS_PROVIDER.id]?.models;
+  // The first one is the one that the setup recommends.
+  const providers: Choice[] = [
+    {
+      id: UAS_PROVIDER.id,
+      name: UAS_PROVIDER.name,
+      models: Array.isArray(own) && own.length ? (own as string[]) : [...UAS_PROVIDER.models],
+      ready: providerKey(config, UAS_PROVIDER.id) !== undefined,
+      key: true,
+      signIn: false,
+      external: false,
+      keysUrl: UAS_PROVIDER.keysUrl,
+    },
+  ];
   for (const row of [...ollama, ...lmstudio]) {
     const current = providerEndpoint(config, row.id);
     const url = local[row.id as keyof typeof local];
@@ -140,13 +217,24 @@ export async function finishSetup(
   if (provider === 'lmstudio' || provider === 'ollama') next['baseUrl'] = local[provider];
   if (provider === 'lmstudio' && Array.isArray(next['models']))
     next['models'] = [...new Set([...next['models'], model])];
+  const more: UasRuntime['config']['routes'] = [];
+  if (provider === UAS_PROVIDER.id) {
+    next['baseUrl'] ??= UAS_PROVIDER.baseUrl;
+    next['models'] = row.models;
+    // The other models of the list are ready to pick too.
+    more.push(...row.models.map((m) => ({ match: m, provider })));
+  }
   providers[provider] = next;
   const match = routeFor(model);
   updateGlobalConfig(home, {
     providers,
     defaultModel: model,
     approvals: { ...saved.approvals, defaultMode: mode },
-    routes: [{ match, provider }, ...saved.routes.filter((r) => r.match !== match)],
+    routes: [
+      { match, provider },
+      ...saved.routes.filter((r) => r.match !== match),
+      ...more.filter((r) => !saved.routes.some((s) => s.match === r.match)),
+    ],
   });
   reload();
   markDone(home);

@@ -77,3 +77,15 @@ it('the Mac app gets a link to the installer; a company server gets nothing', as
   await settle();
   expect(container).toBeEmptyDOMElement();
 });
+
+it('the app that can get its new version itself has the button', async () => {
+  const state: UpdateState = { ...idle, kind: 'app', found: { changes: 1, notes: ['UAS 9.0.0'] } };
+  vi.spyOn(api, 'update').mockResolvedValue(state);
+  const start = vi.spyOn(api, 'updateStart').mockResolvedValue({ ...state, phase: 'working' });
+  render(<UpdateCard disabled={false} />);
+  await settle();
+  expect(screen.getByText('UAS 9.0.0')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Update now' }));
+  await settle();
+  expect(start).toHaveBeenCalledOnce();
+});

@@ -67,17 +67,20 @@ export function Notch() {
   const loadSettings = useCallback(() => void api.settings().then(setSettings, () => {}), []);
   useEffect(loadSettings, [loadSettings, open]);
   const seen = useRef(new Map<string, Row['state']>());
-  const loadChats = useCallback(
-    () =>
-      void api.chats().then(
-        ({ chats }) => {
-          for (const c of chats) seen.current.set(c.id, c.state);
-          setRows(chats);
-        },
-        () => {}
-      ),
-    []
-  );
+  /** Counts the events, to know when a list is older than the news. */
+  const news = useRef(0);
+  const loadChats = useCallback((): void => {
+    const before = news.current;
+    void api.chats().then(
+      ({ chats }) => {
+        // Something changed while the list was on its way: an old list would hide a chat that waits for you.
+        if (news.current !== before) return loadChats();
+        for (const c of chats) seen.current.set(c.id, c.state);
+        setRows(chats);
+      },
+      () => {}
+    );
+  }, []);
   useEffect(loadChats, [loadChats]);
   // The app keeps the spot only while it runs: tell it where the user put the bar.
   const at = settings?.notch.at;
@@ -118,6 +121,7 @@ export function Notch() {
         const one = { at: Date.now(), chatId: '', text: autoLine(e.store, say.current), bad: false };
         return setAlerts((list) => [one, ...list].slice(0, MAX_ALERTS));
       }
+      if (e.type.startsWith('chat.')) news.current += 1;
       if (e.type === 'chat.removed') return setRows((list) => list.filter((r) => r.id !== e.chatId));
       if (e.type !== 'chat.status' || e.chatId === undefined || e.status === undefined) return;
       const id = e.chatId;

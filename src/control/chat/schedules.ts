@@ -165,7 +165,8 @@ function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   return got.data;
 }
 
-function folder(typed: string): string {
+function folder(given: string): string {
+  const typed = given.replace(/^(['"])(.*)\1$/, '$2'); // "Copy as path" of Windows puts quotes around it
   const path = /^~(?=$|[/\\])/.test(typed) ? join(homedir(), typed.slice(1)) : typed;
   if (!isAbsolute(path) || !existsSync(path) || !statSync(path).isDirectory())
     throw new ChatError('input', 'msg.noFolder');

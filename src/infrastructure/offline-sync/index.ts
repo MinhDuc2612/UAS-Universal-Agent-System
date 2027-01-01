@@ -35,7 +35,6 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -44,6 +43,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { StorageBackend } from '../../runtime/storage/index.js';
 import { checkMemoryImport, type MemoryVault } from '../../runtime/memory/vault.js';
+import { renameSync } from '../files.js';
 
 /** Key prefixes that hold user data, mapped to the record field that must equal the key's id. */
 export const DATA_PREFIXES: Readonly<Record<string, string>> = Object.freeze({
